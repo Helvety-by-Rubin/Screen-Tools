@@ -33,11 +33,15 @@
     "targets": ["nsis", "app", "dmg", "appimage"],
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
+      "icons/icon.png",
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "publisher": "Helvety by Rubin",
+    "homepage": "https://helvety.com/",
     "category": "Utility",
     "shortDescription": "Screenshot, Live Draw, and PNG editor",
     "longDescription": "Helvety Screen Tools is a lightweight screenshot, Live Draw, and PNG annotation app for Windows, macOS, and Linux.",
@@ -46,7 +50,11 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "icons/nsis-header.bmp",
+        "sidebarImage": "icons/nsis-sidebar.bmp"
       },
       "webviewInstallMode": {
         "type": "downloadBootstrapper",
@@ -55,11 +63,24 @@
     },
     "linux": {
       "appimage": {
-        "bundleMediaFramework": false
+        "bundleMediaFramework": false,
+        "files": {
+          "/usr/share/metainfo/com.helvety.screentools.metainfo.xml": "linux/com.helvety.screentools.metainfo.xml"
+        }
+      },
+      "deb": {
+        "section": "utils",
+        "desktopTemplate": "linux/helvety-screen-tools.desktop",
+        "files": {
+          "/usr/share/metainfo/com.helvety.screentools.metainfo.xml": "linux/com.helvety.screentools.metainfo.xml"
+        }
       }
     },
     "macOS": {
-      "minimumSystemVersion": "12.0"
+      "minimumSystemVersion": "12.0",
+      "hardenedRuntime": true,
+      "entitlements": "entitlements.plist",
+      "infoPlist": "Info.plist"
     }
   }
 }

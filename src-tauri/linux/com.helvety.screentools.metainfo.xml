@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.helvety.screentools</id>
+  <name>Helvety Screen Tools</name>
+  <summary>Screenshot, Live Draw, and PNG editor</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <developer id="com.helvety">
+    <name>Helvety by Rubin</name>
+  </developer>
+  <url type="homepage">https://helvety.com/</url>
+  <url type="bugtracker">https://github.com/Helvety-by-Rubin/Screen-Tools/issues</url>
+  <url type="vcs-browser">https://github.com/Helvety-by-Rubin/Screen-Tools</url>
+  <description>
+    <p>
+      Helvety Screen Tools freezes the desktop, snaps a window or region, annotates PNG
+      captures, and draws over the live screen. Global chords open screenshot and Live Draw
+      overlays. Installers are per-user; a portable marker next to the binary keeps data beside
+      the app.
+    </p>
+  </description>
+  <launchable type="desktop-id">helvety-screen-tools.desktop</launchable>
+  <provides>
+    <binary>helvety-screen-tools</binary>
+  </provides>
+  <categories>
+    <category>Utility</category>
+    <category>Graphics</category>
+  </categories>
+  <keywords>
+    <keyword>screenshot</keyword>
+    <keyword>capture</keyword>
+    <keyword>overlay</keyword>
+    <keyword>annotation</keyword>
+  </keywords>
+  <content_rating type="oars-1.1" />
+  <recommends>
+    <display_length compare="ge">768</display_length>
+  </recommends>
+</component>

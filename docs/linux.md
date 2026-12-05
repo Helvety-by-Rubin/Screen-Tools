@@ -2,6 +2,8 @@
 
 Helvety Screen Tools is built with Tauri 2. Distribution is a per-user **AppImage** — no root, no system package.
 
+AppStream metadata (`src-tauri/linux/com.helvety.screentools.metainfo.xml`) is copied into the AppImage under `/usr/share/metainfo/`. A Debian `.desktop` template lives at `src-tauri/linux/helvety-screen-tools.desktop` for a future `.deb` bundle; GitHub releases do not ship `.deb` today. Flathub is not set up — see [branding/STORE.md](../branding/STORE.md).
+
 ## X11
 
 This is the supported Linux path:
