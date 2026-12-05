@@ -1,0 +1,64 @@
+# Helvety Screen Tools
+
+Cross-platform screenshot, Live Draw, and PNG editor. Freeze the desktop, snap a window or drag a region, annotate the capture, or draw over the live screen.
+
+This repository is the public rewrite of the Windows WinUI app. It targets **Windows, macOS, and Linux** with a Rust + [Tauri 2](https://v2.tauri.app/) backend and a React + [shadcn/ui](https://ui.shadcn.com/) frontend.
+
+**License:** [GNU Affero General Public License v3.0 or later](LICENSE) (`AGPL-3.0-or-later`). You may use, copy, and modify this software if derivative works stay under the same license.
+
+## Features
+
+- **Screenshot:** global chord (default `Shift+S+S+S`) freezes every monitor, dims outside the selection, snaps to windows, and supports drag-region. Left-click saves, copies, and exits. Right-click saves and stays in the session. Esc or the same chord cancels.
+- **Overlay chrome:** hue-shifting gradient border, dashed chase, and pulse. Intensity: Subtle / Balanced / Bold.
+- **Live Draw:** global chord (default `Shift+D+D+D`) opens a transparent overlay on the live desktop. Modifier-driven rectangle, arrow, line, circle, ellipse, freehand, and sparkle hold.
+- **Gallery:** PNG captures grouped Today / Yesterday / Last week / Older. Left-click opens the editor, right-click copies, delete goes to the Recycle Bin on Windows.
+- **Editor:** Canvas, Text, Border, Blur, Highlight, Arrow, Magnifier, Crop, Resize, Color sampler, layer list, undo/redo. Saves a flattened PNG.
+- **Tray and startup:** close to tray, current-user autostart (no administrator rights), single instance.
+- **Portable mode:** if a `portable` file sits next to the executable, settings, logs, and cache go to `./data`.
+
+## Install without admin
+
+| Channel | Platform | Notes |
+| --- | --- | --- |
+| Portable ZIP | Windows | Extract anywhere and run `helvety-screen-tools.exe`. Uses the OS WebView2 runtime (included on current Windows 10/11). The ZIP includes a `portable` marker. |
+| NSIS installer | Windows | Per-user install under `%LOCALAPPDATA%`. Does not require Administrator. |
+| DMG | macOS | Open or copy to `~/Applications`. Accessibility permission is required for global chords. |
+| AppImage | Linux | `chmod +x` and run. No root. |
+
+## Development
+
+Requirements: Node 22+, Rust stable, platform WebView (WebView2 / WebKitGTK / WKWebView).
+
+```bash
+npm install
+npm run tauri dev
+```
+
+```bash
+npm run typecheck
+cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
+```
+
+## Linux and Wayland
+
+X11 supports freeze capture, overlay windows, and (where the compositor allows) global chords. On **Wayland**:
+
+- Screen capture uses the desktop portal; a silent “freeze the whole virtual desktop” may not be available.
+- Window snap from another client is often impossible.
+- Global hotkeys and always-on-top transparent overlays depend on the compositor.
+
+Those gaps are known. X11 is the supported Linux path today. Details: [docs/linux.md](docs/linux.md).
+
+## Platform permissions
+
+- **Windows:** low-level keyboard hook for chord hotkeys; no admin.
+- **macOS:** Accessibility for global chords; Screen Recording if the OS prompts for capture.
+- **Linux:** see Wayland notes above.
+
+## Project layout
+
+- `src/` — React UI (main window, overlay, Live Draw, editor)
+- `src-tauri/` — Rust backend (capture, hotkeys, tray, compose, settings)
+- `overlay.html`, `livedraw.html`, `editor.html` — dedicated webview entries
+
+The historical WinUI implementation lives at [CasparRubin/helvety.screentools](https://github.com/CasparRubin/helvety.screentools) until this app reaches Windows parity.

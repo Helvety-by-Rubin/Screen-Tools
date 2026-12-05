@@ -1,0 +1,58 @@
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use chrono::Local;
+use log::{LevelFilter, Log, Metadata, Record};
+
+struct FileLogger {
+    file: Mutex<File>,
+}
+
+impl Log for FileLogger {
+    fn enabled(&self, metadata: &Metadata) -> bool {
+        metadata.level() <= log::Level::Info
+    }
+
+    fn log(&self, record: &Record) {
+        if !self.enabled(record.metadata()) {
+            return;
+        }
+        let line = format!(
+            "{} [{}] {}\n",
+            Local::now().format("%Y-%m-%d %H:%M:%S"),
+            record.level(),
+            record.args()
+        );
+        if let Ok(mut file) = self.file.lock() {
+            let _ = file.write_all(line.as_bytes());
+        }
+        if cfg!(debug_assertions) {
+            eprint!("{line}");
+        }
+    }
+
+    fn flush(&self) {
+        if let Ok(mut file) = self.file.lock() {
+            let _ = file.flush();
+        }
+    }
+}
+
+pub fn init(log_file: PathBuf) {
+    match OpenOptions::new().create(true).append(true).open(&log_file) {
+        Ok(file) => {
+            let logger = FileLogger {
+                file: Mutex::new(file),
+            };
+            let logger = Box::leak(Box::new(logger));
+            let _ = log::set_logger(logger);
+            log::set_max_level(LevelFilter::Info);
+            log::info!("Helvety Screen Tools starting.");
+        }
+        Err(error) => {
+            eprintln!("Failed to open log file {}: {error}", log_file.display());
+        }
+    }
+}
