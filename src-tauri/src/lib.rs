@@ -1,0 +1,115 @@
+mod autostart;
+mod capture;
+mod clipboard;
+mod commands;
+mod compose;
+mod error;
+mod gallery;
+mod geometry;
+mod hotkeys;
+mod livedraw;
+mod logging;
+mod overlay;
+mod paths;
+mod portable;
+mod settings;
+mod snap;
+mod tray;
+
+use std::sync::Mutex;
+
+use tauri::Manager;
+use tauri_plugin_autostart::MacosLauncher;
+
+use capture::CaptureState;
+use hotkeys::HotkeyService;
+use overlay::ActiveOverlay;
+use paths::AppPaths;
+use settings::SettingsStore;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main(app);
+        }))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["--startup"]),
+        ))
+        .invoke_handler(tauri::generate_handler![
+            commands::get_settings,
+            commands::save_settings,
+            commands::reset_settings,
+            commands::pick_save_folder,
+            commands::ensure_save_folder,
+            commands::list_captures,
+            commands::capture_thumbnail,
+            commands::delete_capture,
+            commands::copy_image_file,
+            commands::copy_text,
+            commands::open_editor,
+            commands::start_hotkey_listen,
+            commands::cancel_hotkey_listen,
+            commands::overlay_poll_cancel,
+            commands::overlay_bootstrap,
+            commands::livedraw_bootstrap,
+            commands::commit_selection,
+            commands::trigger_screenshot,
+            commands::trigger_live_draw,
+            commands::end_live_draw,
+            commands::load_editor_image,
+            commands::compose_effects,
+            commands::sample_color,
+            commands::estimate_export,
+            commands::save_editor_export,
+            commands::app_version,
+            commands::show_main_window,
+            commands::is_portable_install,
+        ])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let paths = AppPaths::resolve(&handle)?;
+            logging::init(paths.log_file());
+            let store = SettingsStore::load(&paths)?;
+            let settings = store.get();
+            app.manage(store);
+            app.manage(ActiveOverlay::new());
+            app.manage(CaptureState::new());
+            app.manage(livedraw::LiveDrawState::new());
+            app.manage(Mutex::new(paths));
+
+            if let Some(window) = app.get_webview_window("main") {
+                let silent = autostart::launched_at_startup();
+                if silent {
+                    let _ = window.hide();
+                }
+                let handle_for_close = handle.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        let minimize = handle_for_close
+                            .try_state::<SettingsStore>()
+                            .is_some_and(|store| store.get().minimize_to_tray_on_close);
+                        if minimize {
+                            api.prevent_close();
+                            if let Some(window) = handle_for_close.get_webview_window("main") {
+                                let _ = window.hide();
+                            }
+                        }
+                    }
+                });
+            }
+
+            tray::setup(app.handle())?;
+            autostart::sync(app.handle(), &settings);
+            let hotkeys = HotkeyService::start(app.handle())?;
+            app.manage(hotkeys);
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Helvety Screen Tools");
+}
