@@ -21,9 +21,11 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 | Channel | Platform | Notes |
 | --- | --- | --- |
 | Portable ZIP | Windows | Extract anywhere and run `helvety-screen-tools.exe`. Uses the OS WebView2 runtime (included on current Windows 10/11). The ZIP includes a `portable` marker. |
-| NSIS installer | Windows | Per-user install under `%LOCALAPPDATA%`. Does not require Administrator. |
+| NSIS installer | Windows | Per-user install under `%LOCALAPPDATA%`. Does not require Administrator. Silent install: `*-setup.exe /S`. |
 | DMG | macOS | Open or copy to `~/Applications`. Accessibility permission is required for global chords. |
 | AppImage | Linux | `chmod +x` and run. No root. |
+
+Microsoft Store, Mac App Store, and Flathub are not published yet. In-repo icons, NSIS chrome, macOS privacy strings, and AppStream metadata are in place; listing and signing steps are in [branding/STORE.md](branding/STORE.md).
 
 ## Development
 
@@ -59,6 +61,8 @@ Those gaps are known. X11 is the supported Linux path today. Details: [docs/linu
 
 - `src/` — React UI (main window, overlay, Live Draw, editor)
 - `src-tauri/` — Rust backend (capture, hotkeys, tray, compose, settings)
+- `src-tauri/icons/` — Helvety app icons (ico, icns, png) generated from `branding/helvety-mark.svg`
+- `branding/` — master mark and store listing kit ([STORE.md](branding/STORE.md))
 - `overlay.html`, `livedraw.html`, `editor.html` — dedicated webview entries
 
 The historical WinUI implementation lives at [CasparRubin/helvety.screentools](https://github.com/CasparRubin/helvety.screentools) until this app reaches Windows parity.

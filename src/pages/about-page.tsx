@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { openUrl } from "@tauri-apps/plugin-opener"
 
+import { HelvetyMark } from "@/components/helvety-mark"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -30,8 +31,13 @@ export function AboutPage() {
       </header>
       <Card size="sm">
         <CardHeader>
-          <CardTitle>Helvety Screen Tools</CardTitle>
-          <CardDescription>Version {version}{portable ? " · portable" : ""}</CardDescription>
+          <div className="flex items-center gap-3">
+            <HelvetyMark className="size-10 shrink-0 rounded-md" />
+            <div className="flex min-w-0 flex-col gap-1">
+              <CardTitle>Helvety Screen Tools</CardTitle>
+              <CardDescription>Version {version}{portable ? " · portable" : ""}</CardDescription>
+            </div>
+          </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">

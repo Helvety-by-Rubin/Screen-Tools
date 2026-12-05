@@ -6,6 +6,7 @@ import {
   SettingsIcon,
 } from "lucide-react"
 
+import { HelvetyMark } from "@/components/helvety-mark"
 import {
   Sidebar,
   SidebarContent,
@@ -42,9 +43,12 @@ export function AppShell({
     <SidebarProvider>
       <Sidebar collapsible="icon" className="border-r">
         <SidebarHeader className="px-3 py-4">
-          <div className="flex flex-col gap-0.5 px-1">
-            <span className="text-sm font-medium">Helvety</span>
-            <span className="text-xs text-muted-foreground">Screen Tools</span>
+          <div className="flex items-center gap-2 px-1">
+            <HelvetyMark className="size-7 shrink-0 rounded-sm" />
+            <div className="flex min-w-0 flex-col gap-0.5 group-data-[collapsible=icon]:hidden">
+              <span className="text-sm font-medium">Helvety</span>
+              <span className="text-xs text-muted-foreground">Screen Tools</span>
+            </div>
           </div>
         </SidebarHeader>
         <SidebarContent>
