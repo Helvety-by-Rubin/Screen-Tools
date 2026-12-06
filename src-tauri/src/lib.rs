@@ -15,6 +15,7 @@ mod portable;
 mod settings;
 mod snap;
 mod tray;
+mod window_state;
 
 use std::sync::Mutex;
 
@@ -77,16 +78,23 @@ pub fn run() {
             logging::init(paths.log_file());
             let store = SettingsStore::load(&paths)?;
             let settings = store.get();
+            let window_state = window_state::WindowStateStore::load(paths.window_state_file());
             app.manage(store);
+            app.manage(window_state);
             app.manage(ActiveOverlay::new());
             app.manage(CaptureState::new());
             app.manage(livedraw::LiveDrawState::new());
             app.manage(Mutex::new(paths));
 
             if let Some(window) = app.get_webview_window("main") {
-                let silent = autostart::launched_at_startup();
-                if silent {
+                if let Err(error) = window_state::apply(&window, window_state::WindowKind::Main) {
+                    log::warn!("Failed to apply main window geometry: {error}");
+                }
+                if autostart::launched_at_startup() {
                     let _ = window.hide();
+                } else {
+                    let _ = window.show();
+                    let _ = window.set_focus();
                 }
                 let handle_for_close = handle.clone();
                 window.on_window_event(move |event| {

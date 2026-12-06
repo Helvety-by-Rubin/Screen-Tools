@@ -86,7 +86,10 @@ pub fn copy_text(text: String) -> AppResult<()> {
     crate::clipboard::copy_text(&text)
 }
 
-#[tauri::command]
+// Window creation dispatches to the main thread and waits on the event loop.
+// Running this on the main thread (the default for sync commands) deadlocks on
+// Windows, so it must run on a separate thread.
+#[tauri::command(async)]
 pub fn open_editor(app: AppHandle, path: String) -> AppResult<()> {
     overlay::open_editor_window(&app, &path)
 }
