@@ -242,7 +242,7 @@ fn crop_image(image: &RgbaImage, crop: &Rect) -> RgbaImage {
     out
 }
 
-fn jpeg_data_url(image: &RgbaImage, quality: u8) -> AppResult<String> {
+fn jpeg_bytes(image: &RgbaImage, quality: u8) -> AppResult<Vec<u8>> {
     let rgb = image::DynamicImage::ImageRgba8(image.clone()).to_rgb8();
     let mut buffer = Cursor::new(Vec::new());
     let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buffer, quality);
@@ -252,10 +252,15 @@ fn jpeg_data_url(image: &RgbaImage, quality: u8) -> AppResult<String> {
         rgb.height(),
         image::ExtendedColorType::Rgb8,
     )?;
-    Ok(format!(
-        "data:image/jpeg;base64,{}",
-        STANDARD.encode(buffer.into_inner())
-    ))
+    Ok(buffer.into_inner())
+}
+
+fn jpeg_data_url(image: &RgbaImage, quality: u8) -> AppResult<String> {
+    Ok(jpeg_data_url_from_bytes(&jpeg_bytes(image, quality)?))
+}
+
+pub fn jpeg_data_url_from_bytes(bytes: &[u8]) -> String {
+    format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes))
 }
 
 fn encode_png(image: &RgbaImage) -> AppResult<Vec<u8>> {
@@ -266,6 +271,10 @@ fn encode_png(image: &RgbaImage) -> AppResult<Vec<u8>> {
 
 pub fn jpeg_data_url_public(image: &RgbaImage, quality: u8) -> AppResult<String> {
     jpeg_data_url(image, quality)
+}
+
+pub fn jpeg_bytes_public(image: &RgbaImage, quality: u8) -> AppResult<Vec<u8>> {
+    jpeg_bytes(image, quality)
 }
 
 pub fn encode_png_public(image: &RgbaImage) -> AppResult<Vec<u8>> {

@@ -7,7 +7,7 @@ use crate::portable::{ensure_dir, portable_data_dir};
 pub struct AppPaths {
     pub config_dir: PathBuf,
     pub log_dir: PathBuf,
-    pub _cache_dir: PathBuf,
+    pub cache_dir: PathBuf,
 }
 
 impl AppPaths {
@@ -22,7 +22,7 @@ impl AppPaths {
             return Ok(Self {
                 config_dir,
                 log_dir,
-                _cache_dir: cache_dir,
+                cache_dir,
             });
         }
 
@@ -35,7 +35,7 @@ impl AppPaths {
         Ok(Self {
             config_dir,
             log_dir,
-            _cache_dir: cache_dir,
+            cache_dir,
         })
     }
 

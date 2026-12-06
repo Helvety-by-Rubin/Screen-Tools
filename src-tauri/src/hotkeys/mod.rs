@@ -1,11 +1,11 @@
 mod chord;
 
-#[cfg(windows)]
-mod windows_hook;
-#[cfg(target_os = "macos")]
-mod macos;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows_hook;
 
 use parking_lot::Mutex;
 use serde::Serialize;

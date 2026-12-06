@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { listen } from "@tauri-apps/api/event"
 import { CopyIcon, ImageIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
@@ -136,6 +136,35 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
   )
 }
 
+function useInView<T extends HTMLElement>(rootMargin = "600px") {
+  const ref = useRef<T | null>(null)
+  const [inView, setInView] = useState(false)
+
+  useEffect(() => {
+    if (inView) {
+      return
+    }
+    const element = ref.current
+    if (!element || typeof IntersectionObserver === "undefined") {
+      setInView(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [inView, rootMargin])
+
+  return { ref, inView }
+}
+
 function GalleryCard({
   item,
   onDeleted,
@@ -144,8 +173,12 @@ function GalleryCard({
   onDeleted: () => void
 }) {
   const [thumb, setThumb] = useState<string | null>(null)
+  const { ref, inView } = useInView<HTMLButtonElement>()
 
   useEffect(() => {
+    if (!inView) {
+      return
+    }
     let cancelled = false
     void captureThumbnail(item.path)
       .then((url) => {
@@ -161,7 +194,7 @@ function GalleryCard({
     return () => {
       cancelled = true
     }
-  }, [item.path])
+  }, [inView, item.path])
 
   async function onCopy() {
     await copyImageFile(item.path)
@@ -178,6 +211,7 @@ function GalleryCard({
     <ContextMenu>
       <ContextMenuTrigger>
         <button
+          ref={ref}
           type="button"
           onClick={() => void openEditor(item.path)}
           className="group flex flex-col overflow-hidden rounded-xl bg-card text-left ring-1 ring-foreground/10 transition-colors hover:bg-muted/40"
