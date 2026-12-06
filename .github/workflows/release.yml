@@ -59,7 +59,7 @@ jobs:
           overwrite_files: true
 
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       APPIMAGE_EXTRACT_AND_RUN: "1"
       DEBUG: "1"
