@@ -39,6 +39,7 @@ jobs:
             src-tauri/target/release/bundle/nsis/*.exe
             helvety-screen-tools-${{ github.ref_name }}-windows-x64-portable.zip
           generate_release_notes: true
+          overwrite_files: true
 
   macos:
     runs-on: macos-latest
@@ -55,6 +56,7 @@ jobs:
         with:
           files: src-tauri/target/release/bundle/dmg/*.dmg
           generate_release_notes: true
+          overwrite_files: true
 
   linux:
     runs-on: ubuntu-latest
@@ -68,10 +70,11 @@ jobs:
       - name: Install Linux deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libpipewire-0.3-dev
       - run: npm ci
       - run: npm run tauri -- build --bundles appimage
       - uses: softprops/action-gh-release@v2
         with:
           files: src-tauri/target/release/bundle/appimage/*.AppImage
           generate_release_notes: true
+          overwrite_files: true
