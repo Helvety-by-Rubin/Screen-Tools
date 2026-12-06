@@ -6,6 +6,12 @@ pub const VK_CONTROL: u32 = 0x11;
 pub const VK_MENU: u32 = 0x12;
 pub const VK_LWIN: u32 = 0x5B;
 pub const VK_RWIN: u32 = 0x5C;
+pub const VK_LSHIFT: u32 = 0xA0;
+pub const VK_RSHIFT: u32 = 0xA1;
+pub const VK_LCONTROL: u32 = 0xA2;
+pub const VK_RCONTROL: u32 = 0xA3;
+pub const VK_LMENU: u32 = 0xA4;
+pub const VK_RMENU: u32 = 0xA5;
 pub const VK_ESCAPE: u32 = 0x1B;
 pub const MOD_ALT: u32 = 0x0001;
 pub const MOD_CONTROL: u32 = 0x0002;
@@ -106,7 +112,17 @@ impl ChordMatcher {
 pub fn is_modifier_key(virtual_key: u32) -> bool {
     matches!(
         virtual_key,
-        VK_SHIFT | VK_CONTROL | VK_MENU | VK_LWIN | VK_RWIN
+        VK_SHIFT
+            | VK_CONTROL
+            | VK_MENU
+            | VK_LWIN
+            | VK_RWIN
+            | VK_LSHIFT
+            | VK_RSHIFT
+            | VK_LCONTROL
+            | VK_RCONTROL
+            | VK_LMENU
+            | VK_RMENU
     )
 }
 
@@ -170,5 +186,21 @@ mod tests {
         assert!(!matcher.on_key_up(VK_S, MOD_CONTROL, &chord, Instant::now()));
         matcher.on_key_down(VK_S, MOD_SHIFT, &chord);
         assert!(!matcher.on_key_up(VK_S, MOD_SHIFT, &chord, Instant::now()));
+    }
+
+    #[test]
+    fn side_specific_modifier_repeat_does_not_reset_chord() {
+        let chord = binding();
+        let mut matcher = ChordMatcher::default();
+        let start = Instant::now();
+        matcher.on_key_down(VK_LSHIFT, MOD_SHIFT, &chord);
+        matcher.on_key_down(VK_S, MOD_SHIFT, &chord);
+        assert!(!matcher.on_key_up(VK_S, MOD_SHIFT, &chord, start));
+        matcher.on_key_down(VK_LSHIFT, MOD_SHIFT, &chord);
+        matcher.on_key_down(VK_S, MOD_SHIFT, &chord);
+        assert!(!matcher.on_key_up(VK_S, MOD_SHIFT, &chord, start));
+        matcher.on_key_down(VK_LSHIFT, MOD_SHIFT, &chord);
+        matcher.on_key_down(VK_S, MOD_SHIFT, &chord);
+        assert!(matcher.on_key_up(VK_S, MOD_SHIFT, &chord, start));
     }
 }

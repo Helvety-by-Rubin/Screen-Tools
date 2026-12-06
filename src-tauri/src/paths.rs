@@ -4,6 +4,8 @@ use tauri::{AppHandle, Manager, path::BaseDirectory};
 
 use crate::portable::{ensure_dir, portable_data_dir};
 
+pub const DEFAULT_CAPTURES_FOLDER_NAME: &str = "Helvety Screen Tools";
+
 pub struct AppPaths {
     pub config_dir: PathBuf,
     pub log_dir: PathBuf,
@@ -49,5 +51,91 @@ impl AppPaths {
 
     pub fn log_file(&self) -> PathBuf {
         self.log_dir.join("app.log")
+    }
+}
+
+/// Resolves the default screenshots folder using OS-native directory APIs via
+/// Tauri's `PathResolver`:
+/// - Portable installs: `<exe_dir>/data/captures`
+/// - Normal installs:
+///   1. `<Pictures>/Helvety Screen Tools` (`FOLDERID_Pictures` on Windows,
+///      `~/Pictures` on macOS, `XDG_PICTURES_DIR` on Linux)
+///   2. `<Home>/Pictures/Helvety Screen Tools` (minimal Linux without XDG user-dirs)
+///   3. `<AppLocalData>/captures` (always persistent across reboots; never `/tmp`)
+pub fn default_save_folder(app: &AppHandle) -> PathBuf {
+    resolve_default_save_folder(
+        portable_data_dir(),
+        app.path().picture_dir().ok(),
+        app.path().home_dir().ok(),
+        app.path().app_local_data_dir().ok(),
+    )
+}
+
+fn resolve_default_save_folder(
+    portable_data: Option<PathBuf>,
+    picture_dir: Option<PathBuf>,
+    home_dir: Option<PathBuf>,
+    app_local_data_dir: Option<PathBuf>,
+) -> PathBuf {
+    if let Some(data_dir) = portable_data {
+        return data_dir.join("captures");
+    }
+    if let Some(pictures) = picture_dir {
+        return pictures.join(DEFAULT_CAPTURES_FOLDER_NAME);
+    }
+    if let Some(home) = home_dir {
+        return home.join("Pictures").join(DEFAULT_CAPTURES_FOLDER_NAME);
+    }
+    if let Some(local_data) = app_local_data_dir {
+        return local_data.join("captures");
+    }
+    PathBuf::from(DEFAULT_CAPTURES_FOLDER_NAME)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefers_portable_data_dir() {
+        let dir = resolve_default_save_folder(
+            Some(PathBuf::from("/portable/data")),
+            Some(PathBuf::from("/home/user/Pictures")),
+            Some(PathBuf::from("/home/user")),
+            Some(PathBuf::from("/home/user/.local/share/app")),
+        );
+        assert_eq!(dir, PathBuf::from("/portable/data/captures"));
+    }
+
+    #[test]
+    fn uses_picture_dir_when_available() {
+        let dir = resolve_default_save_folder(
+            None,
+            Some(PathBuf::from("/home/user/Bilder")),
+            Some(PathBuf::from("/home/user")),
+            Some(PathBuf::from("/home/user/.local/share/app")),
+        );
+        assert_eq!(dir, PathBuf::from("/home/user/Bilder/Helvety Screen Tools"));
+    }
+
+    #[test]
+    fn falls_back_to_home_pictures_when_picture_dir_missing() {
+        let dir = resolve_default_save_folder(
+            None,
+            None,
+            Some(PathBuf::from("/home/user")),
+            Some(PathBuf::from("/home/user/.local/share/app")),
+        );
+        assert_eq!(
+            dir,
+            PathBuf::from("/home/user/Pictures/Helvety Screen Tools")
+        );
+    }
+
+    #[test]
+    fn falls_back_to_app_local_data_when_home_missing() {
+        let dir =
+            resolve_default_save_folder(None, None, None, Some(PathBuf::from("/var/lib/app")));
+        assert_eq!(dir, PathBuf::from("/var/lib/app/captures"));
     }
 }

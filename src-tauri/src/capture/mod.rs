@@ -14,7 +14,7 @@ use crate::error::{AppError, AppResult};
 use crate::geometry::Rect;
 use crate::hotkeys::HotkeySessionKind;
 use crate::overlay::{self, ActiveOverlay};
-use crate::settings::{SettingsStore, effective_save_folder};
+use crate::settings::{SettingsStore, ensure_save_folder_dir, resolve_save_folder};
 use crate::snap;
 
 #[derive(Debug, Clone, Serialize)]
@@ -81,9 +81,10 @@ pub fn start_screenshot_session(app: AppHandle) -> AppResult<()> {
     }
 
     let settings = app.state::<SettingsStore>().get();
-    if let Err(error) = effective_save_folder(&settings) {
+    let folder = resolve_save_folder(&app, &settings);
+    if folder.exists() && !folder.is_dir() {
         overlay.end();
-        return Err(error);
+        return Err(AppError::msg("Save location exists and is not a folder."));
     }
 
     let frames = capture_all_monitors()?;
@@ -153,7 +154,8 @@ pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<O
     }
 
     let settings = app.state::<SettingsStore>().get();
-    let folder = effective_save_folder(&settings)?;
+    let folder = resolve_save_folder(app, &settings);
+    ensure_save_folder_dir(&folder)?;
     let capture_state = app.state::<CaptureState>();
     let freeze = capture_state.freeze.lock();
     let session = freeze

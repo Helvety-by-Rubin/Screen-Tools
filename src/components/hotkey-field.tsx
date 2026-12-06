@@ -42,6 +42,7 @@ export function HotkeyField({ label, description, kind, value, onChange }: Props
       void unlistenStep.then((fn) => fn())
       void unlistenDone.then((fn) => fn())
       void unlistenCancel.then((fn) => fn())
+      void cancelHotkeyListen()
     }
   }, [listening, onChange, value])
 

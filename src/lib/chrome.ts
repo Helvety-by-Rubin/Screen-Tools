@@ -1,23 +1,194 @@
 import type { Rect, ScreenshotBorderIntensity } from "@/lib/types"
 
+export type Point = { x: number; y: number }
+
 export type IntensityProfile = {
   stroke: number
   chase: number
   glow: number
-  hueSpeed: number
+  colorSpeed: number
+  angleSpeed: number
+  pulseSpeed: number
   dashSpeed: number
+  glowAlpha: number
+  bloomAlpha: number
+  chaseAlpha: number
 }
+
+type Rgb = readonly [number, number, number]
+
+// Curated cyclic aurora palette: fuchsia -> warm gold -> cyan -> electric blue -> violet -> fuchsia
+const PALETTE: readonly Rgb[] = [
+  [255, 56, 146],
+  [255, 198, 72],
+  [56, 214, 232],
+  [76, 132, 255],
+  [184, 84, 255],
+]
+
+const GRADIENT_STOP_OFFSETS = [0, 0.105, 0.21, 0.315, 0.42] as const
 
 const PROFILES: Record<ScreenshotBorderIntensity, IntensityProfile> = {
-  subtle: { stroke: 2, chase: 1.5, glow: 4, hueSpeed: 14, dashSpeed: 48 },
-  balanced: { stroke: 3, chase: 2.5, glow: 6, hueSpeed: 18, dashSpeed: 70 },
-  bold: { stroke: 4, chase: 3, glow: 8, hueSpeed: 22, dashSpeed: 92 },
+  subtle: {
+    stroke: 1.85,
+    chase: 1.0,
+    glow: 4.8,
+    colorSpeed: 1 / 16,
+    angleSpeed: 0.45,
+    pulseSpeed: 1.9,
+    dashSpeed: 38,
+    glowAlpha: 0.22,
+    bloomAlpha: 0.34,
+    chaseAlpha: 0.62,
+  },
+  balanced: {
+    stroke: 2.5,
+    chase: 1.35,
+    glow: 7.4,
+    colorSpeed: 1 / 12,
+    angleSpeed: 0.62,
+    pulseSpeed: 2.4,
+    dashSpeed: 54,
+    glowAlpha: 0.28,
+    bloomAlpha: 0.42,
+    chaseAlpha: 0.78,
+  },
+  bold: {
+    stroke: 3.3,
+    chase: 1.85,
+    glow: 10.6,
+    colorSpeed: 1 / 9,
+    angleSpeed: 0.8,
+    pulseSpeed: 2.9,
+    dashSpeed: 72,
+    glowAlpha: 0.36,
+    bloomAlpha: 0.52,
+    chaseAlpha: 0.9,
+  },
 }
-
-const PALETTE = [336, 344, 352, 2, 12]
 
 export function intensityProfile(intensity: ScreenshotBorderIntensity): IntensityProfile {
   return PROFILES[intensity]
+}
+
+export function sampleAccentColor(
+  elapsedMs: number,
+  intensity: ScreenshotBorderIntensity,
+  alpha = 1,
+  phaseOffset = 0,
+): string {
+  const profile = intensityProfile(intensity)
+  const phase = (elapsedMs / 1000) * profile.colorSpeed + phaseOffset
+  const [r, g, b] = samplePaletteRgb(phase)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+export function drawAnimatedPath(
+  ctx: CanvasRenderingContext2D,
+  buildPath: (ctx: CanvasRenderingContext2D) => void,
+  bounds: Rect,
+  elapsedMs: number,
+  intensity: ScreenshotBorderIntensity,
+  strokeWidth?: number,
+) {
+  const profile = intensityProfile(intensity)
+  const seconds = elapsedMs / 1000
+  const pulse = 0.5 + 0.5 * Math.sin(seconds * profile.pulseSpeed)
+  const baseWidth = Math.max(1, strokeWidth !== undefined ? strokeWidth * 0.85 : profile.stroke)
+  const widthScale = Math.max(1, baseWidth / 3)
+  const outerHaloWidth = baseWidth + profile.glow * (1.28 + 0.36 * pulse) * Math.min(widthScale, 1.9)
+  const innerBloomWidth = baseWidth + profile.glow * (0.58 + 0.2 * pulse) * Math.min(widthScale, 1.6)
+  const coreWidth = baseWidth * (0.96 + 0.08 * pulse)
+  const chaseWidth = Math.max(1, Math.min(profile.chase * Math.sqrt(widthScale), baseWidth * 0.36))
+  const dashLength = Math.max(10, baseWidth * 3)
+  const gapLength = Math.max(16, baseWidth * 5)
+  const dashOffset = -(seconds * profile.dashSpeed)
+  const gradientFill = createAnimatedGradient(ctx, bounds, elapsedMs, profile)
+
+  ctx.save()
+  ctx.lineCap = "round"
+  ctx.lineJoin = "round"
+
+  buildPath(ctx)
+  ctx.globalAlpha = profile.glowAlpha * (0.55 + 0.45 * pulse)
+  ctx.lineWidth = outerHaloWidth
+  ctx.strokeStyle = gradientFill
+  ctx.stroke()
+
+  buildPath(ctx)
+  ctx.globalAlpha = profile.bloomAlpha * (0.7 + 0.3 * pulse)
+  ctx.lineWidth = innerBloomWidth
+  ctx.strokeStyle = gradientFill
+  ctx.stroke()
+
+  buildPath(ctx)
+  ctx.globalAlpha = 1
+  ctx.lineWidth = coreWidth
+  ctx.strokeStyle = gradientFill
+  ctx.stroke()
+
+  buildPath(ctx)
+  ctx.setLineDash([dashLength, gapLength])
+  ctx.lineDashOffset = dashOffset
+  ctx.globalAlpha = profile.chaseAlpha * (0.72 + 0.28 * pulse)
+  ctx.lineWidth = chaseWidth
+  ctx.strokeStyle = "#ffffff"
+  ctx.stroke()
+
+  ctx.restore()
+}
+
+export function drawAnimatedFilledPath(
+  ctx: CanvasRenderingContext2D,
+  buildPath: (ctx: CanvasRenderingContext2D) => void,
+  bounds: Rect,
+  elapsedMs: number,
+  intensity: ScreenshotBorderIntensity,
+  strokeWidth?: number,
+) {
+  const profile = intensityProfile(intensity)
+  const seconds = elapsedMs / 1000
+  const pulse = 0.5 + 0.5 * Math.sin(seconds * profile.pulseSpeed)
+  const baseWidth = Math.max(1, strokeWidth !== undefined ? strokeWidth * 0.85 : profile.stroke)
+  const widthScale = Math.max(1, baseWidth / 3)
+  const outerHaloWidth = profile.glow * (1.28 + 0.36 * pulse) * Math.min(widthScale, 1.8)
+  const innerBloomWidth = profile.glow * (0.58 + 0.2 * pulse) * Math.min(widthScale, 1.5)
+  const chaseWidth = Math.max(1, Math.min(profile.chase * Math.sqrt(widthScale), baseWidth * 0.36))
+  const dashLength = Math.max(10, baseWidth * 3)
+  const gapLength = Math.max(16, baseWidth * 5)
+  const dashOffset = -(seconds * profile.dashSpeed)
+  const gradientFill = createAnimatedGradient(ctx, bounds, elapsedMs, profile)
+
+  ctx.save()
+  ctx.lineCap = "round"
+  ctx.lineJoin = "round"
+
+  buildPath(ctx)
+  ctx.globalAlpha = profile.glowAlpha * (0.55 + 0.45 * pulse)
+  ctx.lineWidth = outerHaloWidth
+  ctx.strokeStyle = gradientFill
+  ctx.stroke()
+
+  buildPath(ctx)
+  ctx.globalAlpha = profile.bloomAlpha * (0.7 + 0.3 * pulse)
+  ctx.lineWidth = innerBloomWidth
+  ctx.strokeStyle = gradientFill
+  ctx.stroke()
+
+  buildPath(ctx)
+  ctx.globalAlpha = 1
+  ctx.fillStyle = gradientFill
+  ctx.fill()
+
+  buildPath(ctx)
+  ctx.setLineDash([dashLength, gapLength])
+  ctx.lineDashOffset = dashOffset
+  ctx.globalAlpha = profile.chaseAlpha * (0.72 + 0.28 * pulse)
+  ctx.lineWidth = chaseWidth
+  ctx.strokeStyle = "#ffffff"
+  ctx.stroke()
+
+  ctx.restore()
 }
 
 export function drawSnapRect(
@@ -26,31 +197,55 @@ export function drawSnapRect(
   elapsedMs: number,
   intensity: ScreenshotBorderIntensity,
   radius = 0,
+  strokeWidth?: number,
+) {
+  drawAnimatedPath(
+    ctx,
+    (context) => roundRect(context, rect, radius),
+    rect,
+    elapsedMs,
+    intensity,
+    strokeWidth,
+  )
+}
+
+export function drawSparklePulse(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  elapsedMs: number,
+  intensity: ScreenshotBorderIntensity,
 ) {
   const profile = intensityProfile(intensity)
-  const hueShift = (elapsedMs / 1000) * profile.hueSpeed
-  const dashOffset = -((elapsedMs / 1000) * profile.dashSpeed)
-  const pulse = 0.85 + Math.sin(elapsedMs / 420) * 0.15
-  roundRect(ctx, rect, radius)
+  const seconds = elapsedMs / 1000
+  const pulse = 0.5 + 0.5 * Math.sin(seconds * profile.pulseSpeed * 1.4)
+  const outerRadius = 16 + pulse * 14
+  const innerRadius = 6 + (1 - pulse) * 6
+
   ctx.save()
-  ctx.globalAlpha = 0.35 * pulse
-  ctx.lineWidth = profile.glow
-  ctx.strokeStyle = gradient(ctx, rect, hueShift, 0.45)
+
+  const radial = ctx.createRadialGradient(x, y, 0, x, y, outerRadius * 1.5)
+  radial.addColorStop(0, sampleAccentColor(elapsedMs, intensity, 0.55))
+  radial.addColorStop(0.55, sampleAccentColor(elapsedMs, intensity, 0.2, 0.16))
+  radial.addColorStop(1, "rgba(0, 0, 0, 0)")
+  ctx.fillStyle = radial
+  ctx.beginPath()
+  ctx.arc(x, y, outerRadius * 1.5, 0, Math.PI * 2)
+  ctx.fill()
+
+  ctx.beginPath()
+  ctx.arc(x, y, outerRadius, 0, Math.PI * 2)
+  ctx.strokeStyle = sampleAccentColor(elapsedMs, intensity, 0.75)
+  ctx.lineWidth = 2.2
   ctx.stroke()
+
+  ctx.beginPath()
+  ctx.arc(x, y, innerRadius, 0, Math.PI * 2)
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.85)"
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+
   ctx.restore()
-
-  roundRect(ctx, rect, radius)
-  ctx.lineWidth = profile.stroke
-  ctx.strokeStyle = gradient(ctx, rect, hueShift, 1)
-  ctx.stroke()
-
-  roundRect(ctx, rect, radius)
-  ctx.setLineDash([10, 14])
-  ctx.lineDashOffset = dashOffset
-  ctx.lineWidth = profile.chase
-  ctx.strokeStyle = "rgba(255,255,255,0.85)"
-  ctx.stroke()
-  ctx.setLineDash([])
 }
 
 export function drawCrosshair(
@@ -60,12 +255,14 @@ export function drawCrosshair(
   width: number,
   height: number,
   elapsedMs: number,
+  intensity: ScreenshotBorderIntensity = "balanced",
 ) {
-  const alpha = 0.35 + Math.sin(elapsedMs / 280) * 0.15
+  const profile = intensityProfile(intensity)
+  const pulse = 0.5 + 0.5 * Math.sin((elapsedMs / 1000) * profile.pulseSpeed)
   ctx.save()
-  ctx.globalAlpha = alpha
+  ctx.globalAlpha = 0.28 + pulse * 0.2
   ctx.setLineDash([6, 8])
-  ctx.strokeStyle = "hsl(330 80% 65%)"
+  ctx.strokeStyle = sampleAccentColor(elapsedMs, intensity, 1)
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.moveTo(x, 0)
@@ -93,17 +290,70 @@ export function dimOutside(
   ctx.fillRect(0, hole.y + hole.height, width, Math.max(0, height - hole.y - hole.height))
 }
 
-function gradient(
+export function boundsOfPoints(points: readonly Point[]): Rect {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const point of points) {
+    if (point.x < minX) minX = point.x
+    if (point.y < minY) minY = point.y
+    if (point.x > maxX) maxX = point.x
+    if (point.y > maxY) maxY = point.y
+  }
+  if (!Number.isFinite(minX)) {
+    return { x: 0, y: 0, width: 0, height: 0 }
+  }
+  return {
+    x: minX,
+    y: minY,
+    width: maxX - minX,
+    height: maxY - minY,
+  }
+}
+
+export function hitSnap(targets: Rect[], x: number, y: number): Rect | null {
+  return targets.find((target) =>
+    x >= target.x && y >= target.y && x < target.x + target.width && y < target.y + target.height,
+  ) ?? null
+}
+
+function samplePaletteRgb(phase: number): Rgb {
+  const wrapped = ((phase % 1) + 1) % 1
+  const scaled = wrapped * PALETTE.length
+  const i0 = Math.floor(scaled) % PALETTE.length
+  const i1 = (i0 + 1) % PALETTE.length
+  const t = scaled - Math.floor(scaled)
+  const smooth = t * t * (3 - 2 * t)
+  const c0 = PALETTE[i0]
+  const c1 = PALETTE[i1]
+  return [
+    Math.round(c0[0] + (c1[0] - c0[0]) * smooth),
+    Math.round(c0[1] + (c1[1] - c0[1]) * smooth),
+    Math.round(c0[2] + (c1[2] - c0[2]) * smooth),
+  ]
+}
+
+function createAnimatedGradient(
   ctx: CanvasRenderingContext2D,
-  rect: Rect,
-  hueShift: number,
-  alpha: number,
-) {
-  const gradientFill = ctx.createLinearGradient(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height)
-  PALETTE.forEach((hue, index) => {
+  bounds: Rect,
+  elapsedMs: number,
+  profile: IntensityProfile,
+): CanvasGradient {
+  const seconds = elapsedMs / 1000
+  const basePhase = seconds * profile.colorSpeed
+  const angle = seconds * profile.angleSpeed
+  const cx = bounds.x + bounds.width / 2
+  const cy = bounds.y + bounds.height / 2
+  const span = Math.max(Math.hypot(bounds.width, bounds.height) * 0.55, 90)
+  const dx = Math.cos(angle) * span
+  const dy = Math.sin(angle) * span
+  const gradientFill = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy)
+  GRADIENT_STOP_OFFSETS.forEach((offset, index) => {
+    const [r, g, b] = samplePaletteRgb(basePhase + offset)
     gradientFill.addColorStop(
-      index / (PALETTE.length - 1),
-      `hsla(${(hue + hueShift) % 360} 90% 62% / ${alpha})`,
+      index / (GRADIENT_STOP_OFFSETS.length - 1),
+      `rgb(${r}, ${g}, ${b})`,
     )
   })
   return gradientFill
@@ -113,10 +363,4 @@ function roundRect(ctx: CanvasRenderingContext2D, rect: Rect, radius: number) {
   const r = Math.min(radius, rect.width / 2, rect.height / 2)
   ctx.beginPath()
   ctx.roundRect(rect.x, rect.y, rect.width, rect.height, r)
-}
-
-export function hitSnap(targets: Rect[], x: number, y: number): Rect | null {
-  return targets.find((target) =>
-    x >= target.x && y >= target.y && x < target.x + target.width && y < target.y + target.height,
-  ) ?? null
 }

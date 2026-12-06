@@ -101,6 +101,8 @@ pub fn show_capture_overlays(
                 .shadow(false)
                 .build()?;
         let _ = window.set_ignore_cursor_events(false);
+        let _ = window.show();
+        let _ = window.set_focus();
         let payload = OverlayInitPayload {
             monitor: monitor.clone(),
             show_instructions,
@@ -150,6 +152,8 @@ pub fn show_live_draw_overlay(
             .shadow(false)
             .build()?;
     let _ = window.set_ignore_cursor_events(false);
+    let _ = window.show();
+    let _ = window.set_focus();
     Ok(())
 }
 

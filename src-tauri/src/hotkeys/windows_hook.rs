@@ -217,8 +217,11 @@ fn handle_key(shared: Arc<HookShared>, message: u32, virtual_key: u32) -> KeyAct
 
     if let Some(kind) = triggered {
         let app = shared.app.clone();
-        let app_for_session = app.clone();
-        let _ = app.run_on_main_thread(move || emit_session(&app_for_session, kind));
+        // Window creation dispatches to the main thread and waits on the event loop.
+        // Spawning a worker thread avoids deadlocking WebView2 when the main window is open.
+        let _ = thread::Builder::new()
+            .name("helvety-hotkey-session".into())
+            .spawn(move || emit_session(&app, kind));
     }
 
     if eat { KeyAction::Eat } else { KeyAction::Pass }

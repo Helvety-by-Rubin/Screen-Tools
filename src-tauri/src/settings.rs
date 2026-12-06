@@ -1,10 +1,13 @@
-use std::path::PathBuf;
+use std::fs::OpenOptions;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use tauri::AppHandle;
 
 use crate::error::{AppError, AppResult};
-use crate::paths::AppPaths;
+use crate::paths::{AppPaths, default_save_folder};
 
 pub const MAX_HOTKEY_SEQUENCE_LENGTH: usize = 5;
 pub const MOD_SHIFT: u32 = 0x0004;
@@ -247,7 +250,8 @@ impl SettingsStore {
         self.inner.read().clone()
     }
 
-    pub fn replace(&self, settings: AppSettings) -> AppResult<AppSettings> {
+    pub fn replace(&self, mut settings: AppSettings) -> AppResult<AppSettings> {
+        normalize_save_folder_path(&mut settings);
         validate_settings(&settings)?;
         {
             *self.inner.write() = settings.clone();
@@ -260,6 +264,7 @@ impl SettingsStore {
         let snapshot = {
             let mut guard = self.inner.write();
             mutate(&mut guard);
+            normalize_save_folder_path(&mut guard);
             validate_settings(&guard)?;
             guard.clone()
         };
@@ -278,49 +283,53 @@ impl SettingsStore {
     }
 }
 
-pub fn default_save_folder() -> PathBuf {
-    directories_desktop()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Helvety Screen Tools captures")
+/// Returns the configured save folder path, or the OS-appropriate default if
+/// none is set. Pure path resolution: does not create or probe the directory.
+pub fn resolve_save_folder(app: &AppHandle, settings: &AppSettings) -> PathBuf {
+    resolve_save_folder_with_default(settings, || default_save_folder(app))
 }
 
-fn directories_desktop() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        std::env::var_os("USERPROFILE")
-            .map(PathBuf::from)
-            .map(|home| home.join("Desktop"))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        dirs_home().map(|home| home.join("Desktop"))
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        dirs_home().map(|home| home.join("Desktop"))
-    }
-}
-
-#[cfg(not(windows))]
-fn dirs_home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
-}
-
-pub fn effective_save_folder(settings: &AppSettings) -> AppResult<PathBuf> {
-    let folder = settings
+fn resolve_save_folder_with_default(
+    settings: &AppSettings,
+    default: impl FnOnce() -> PathBuf,
+) -> PathBuf {
+    settings
         .save_folder_path
-        .as_ref()
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(default_save_folder);
+        .unwrap_or_else(default)
+}
+
+/// Ensures `folder` exists as a directory (creating it lazily if needed).
+pub fn ensure_save_folder_dir(folder: &Path) -> AppResult<()> {
     if folder.as_os_str().is_empty() {
         return Err(AppError::msg("No save folder configured."));
     }
-    crate::portable::ensure_dir(&folder)?;
-    let probe = folder.join(".helvety-write-test");
-    match std::fs::write(&probe, b"ok") {
-        Ok(()) => {
-            let _ = std::fs::remove_file(probe);
-            Ok(folder)
+    if folder.exists() && !folder.is_dir() {
+        return Err(AppError::msg("Save location exists and is not a folder."));
+    }
+    crate::portable::ensure_dir(folder)
+        .map_err(|error| AppError::msg(format!("Could not create save folder ({error}).")))
+}
+
+static WRITE_PROBE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Verifies that `folder` is an existing (or creatable) writable directory
+/// using a unique probe file so concurrent checks never collide.
+pub fn verify_writable_dir(folder: &Path) -> AppResult<()> {
+    ensure_save_folder_dir(folder)?;
+    let probe = folder.join(format!(
+        ".helvety-write-test-{}-{}",
+        std::process::id(),
+        WRITE_PROBE_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    match OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(file) => {
+            drop(file);
+            let _ = std::fs::remove_file(&probe);
+            Ok(())
         }
         Err(error) => Err(AppError::msg(format!(
             "Save folder is not writable ({error})."
@@ -328,16 +337,36 @@ pub fn effective_save_folder(settings: &AppSettings) -> AppResult<PathBuf> {
     }
 }
 
+fn normalize_save_folder_path(settings: &mut AppSettings) {
+    settings.save_folder_path = settings
+        .save_folder_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+}
+
 fn migrate_settings(settings: &mut AppSettings) -> bool {
+    let mut changed = false;
+    let normalized = settings
+        .save_folder_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+    if normalized != settings.save_folder_path {
+        settings.save_folder_path = normalized;
+        changed = true;
+    }
     if settings
         .editor
         .primary_color_hex
         .eq_ignore_ascii_case(LEGACY_PRIMARY_COLOR)
     {
         settings.editor.primary_color_hex = DEFAULT_PRIMARY_COLOR.to_string();
-        return true;
+        changed = true;
     }
-    false
+    changed
 }
 
 fn validate_settings(settings: &AppSettings) -> AppResult<()> {
@@ -361,4 +390,59 @@ fn validate_hotkey(hotkey: &HotkeySettings, label: &str) -> AppResult<()> {
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_uses_default_when_unset_or_blank() {
+        let mut settings = AppSettings::default();
+        assert_eq!(
+            resolve_save_folder_with_default(&settings, || PathBuf::from("/default/dir")),
+            PathBuf::from("/default/dir")
+        );
+
+        settings.save_folder_path = Some("   ".to_string());
+        assert_eq!(
+            resolve_save_folder_with_default(&settings, || PathBuf::from("/default/dir")),
+            PathBuf::from("/default/dir")
+        );
+    }
+
+    #[test]
+    fn resolve_trims_custom_path() {
+        let settings = AppSettings {
+            save_folder_path: Some("  /custom/captures  ".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_save_folder_with_default(&settings, || PathBuf::from("/default/dir")),
+            PathBuf::from("/custom/captures")
+        );
+    }
+
+    #[test]
+    fn verify_writable_dir_creates_missing_dir_and_cleans_probe() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let target = root.path().join("nested").join("Helvety Screen Tools");
+        assert!(!target.exists());
+
+        verify_writable_dir(&target).expect("should create and verify writable dir");
+        assert!(target.is_dir());
+
+        let entries: Vec<_> = std::fs::read_dir(&target).expect("read_dir").collect();
+        assert!(entries.is_empty(), "probe file should be removed");
+    }
+
+    #[test]
+    fn verify_writable_dir_rejects_file_path() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let file = root.path().join("not-a-dir");
+        std::fs::write(&file, b"hello").expect("write file");
+
+        let err = verify_writable_dir(&file).expect_err("file path must fail");
+        assert!(err.to_string().contains("not a folder"));
+    }
 }
