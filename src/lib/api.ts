@@ -2,10 +2,8 @@ import { invoke } from "@tauri-apps/api/core"
 
 import type {
   AppSettings,
-  ComposeEffects,
   ComposeResult,
   GalleryItem,
-  Rect,
 } from "@/lib/types"
 
 export function getSettings() {
@@ -97,23 +95,6 @@ export function endLiveDraw() {
 
 export function loadEditorImage(path: string) {
   return invoke<ComposeResult>("load_editor_image", { path })
-}
-
-export function composeEffects(path: string, effects: ComposeEffects) {
-  return invoke<ComposeResult>("compose_effects", { path, effects })
-}
-
-export function sampleColor(path: string, effects: ComposeEffects, x: number, y: number) {
-  return invoke<string>("sample_color", { path, effects, x, y })
-}
-
-export function estimateExport(
-  path: string,
-  effects: ComposeEffects,
-  crop: Rect | null,
-  scalePercent: number,
-) {
-  return invoke<number>("estimate_export", { path, effects, crop, scalePercent })
 }
 
 export function saveEditorExport(

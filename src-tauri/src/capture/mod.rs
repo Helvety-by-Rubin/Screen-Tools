@@ -269,20 +269,12 @@ fn encode_png(image: &RgbaImage) -> AppResult<Vec<u8>> {
     Ok(buffer.into_inner())
 }
 
-pub fn jpeg_data_url_public(image: &RgbaImage, quality: u8) -> AppResult<String> {
-    jpeg_data_url(image, quality)
-}
-
 pub fn jpeg_bytes_public(image: &RgbaImage, quality: u8) -> AppResult<Vec<u8>> {
     jpeg_bytes(image, quality)
 }
 
 pub fn encode_png_public(image: &RgbaImage) -> AppResult<Vec<u8>> {
     encode_png(image)
-}
-
-pub fn crop_image_public(image: &RgbaImage, crop: &Rect) -> RgbaImage {
-    crop_image(image, crop)
 }
 
 fn monitor_bounds(monitor: &Monitor) -> AppResult<Rect> {
