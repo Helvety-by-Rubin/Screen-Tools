@@ -65,4 +65,5 @@ Those gaps are known. X11 is the supported Linux path today. Details: [docs/linu
 - `branding/` — master mark and store listing kit ([STORE.md](branding/STORE.md))
 - `overlay.html`, `livedraw.html`, `editor.html` — dedicated webview entries
 
-The historical WinUI implementation lives at [CasparRubin/helvety.screentools](https://github.com/CasparRubin/helvety.screentools) until this app reaches Windows parity.
+The historical WinUI implementation is not published in this repository. This Tauri app is the
+public distribution path.
