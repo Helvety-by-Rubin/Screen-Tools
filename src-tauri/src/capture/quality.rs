@@ -151,9 +151,9 @@ fn unsharp_mask(source: &RgbaImage, amount: f32, radius: i32) -> RgbaImage {
 
 fn apply_contrast(image: &mut RgbaImage, factor: f32) {
     for pixel in image.pixels_mut() {
-        for channel in 0..3 {
-            let centered = pixel.0[channel] as f32 - 128.0;
-            pixel.0[channel] = (centered * factor + 128.0).round().clamp(0.0, 255.0) as u8;
+        for channel in pixel.0.iter_mut().take(3) {
+            let centered = *channel as f32 - 128.0;
+            *channel = (centered * factor + 128.0).round().clamp(0.0, 255.0) as u8;
         }
     }
 }
