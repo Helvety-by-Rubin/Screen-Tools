@@ -11,7 +11,7 @@ Icon={{icon}}
 Terminal=false
 StartupNotify=false
 StartupWMClass=helvety-screen-tools
-Categories={{categories}};
+Categories={{categories}}
 Keywords=screenshot;capture;overlay;annotation;draw;editor;
 {{#if mime_type}}
 MimeType={{mime_type}}
