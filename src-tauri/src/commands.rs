@@ -1,10 +1,9 @@
 use tauri::{AppHandle, Manager, State};
 
 use crate::capture::{self, SelectionCommit};
-use crate::compose::{self, ComposeEffects};
+use crate::compose;
 use crate::error::AppResult;
 use crate::gallery::{self, GalleryItem};
-use crate::geometry::Rect;
 use crate::hotkeys::{HotkeyService, HotkeySessionKind};
 use crate::overlay::{self, ActiveOverlay};
 use crate::settings::{AppSettings, SettingsStore, effective_save_folder};
@@ -165,26 +164,6 @@ pub fn end_live_draw(app: AppHandle) {
 #[tauri::command(async)]
 pub fn load_editor_image(path: String) -> AppResult<compose::ComposeResult> {
     compose::load_image_preview(&path)
-}
-
-#[tauri::command(async)]
-pub fn compose_effects(path: String, effects: ComposeEffects) -> AppResult<compose::ComposeResult> {
-    compose::compose_file(&path, &effects)
-}
-
-#[tauri::command(async)]
-pub fn sample_color(path: String, effects: ComposeEffects, x: u32, y: u32) -> AppResult<String> {
-    compose::sample_color(&path, &effects, x, y)
-}
-
-#[tauri::command(async)]
-pub fn estimate_export(
-    path: String,
-    effects: ComposeEffects,
-    crop: Option<Rect>,
-    scale_percent: u32,
-) -> AppResult<u64> {
-    compose::estimate_resized_png(&path, &effects, crop, scale_percent)
 }
 
 #[tauri::command(async)]

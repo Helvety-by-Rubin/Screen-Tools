@@ -112,20 +112,6 @@ export type LiveDrawInit = {
   shapeModifiers: LiveDrawShapeModifiers
 }
 
-export type ComposeEffects = {
-  blurRegions: EffectRegion[]
-  blurRadius: number
-  blurInvert: boolean
-  highlightRegions: EffectRegion[]
-  highlightDimPercent: number
-  highlightInvert: boolean
-}
-
-export type EffectRegion = Rect & {
-  cornerRadius: number
-  feather: number
-}
-
 export type ComposeResult = {
   previewDataUrl: string
   width: number

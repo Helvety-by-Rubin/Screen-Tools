@@ -2,1183 +2,1550 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import ReactDOM from "react-dom/client"
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow"
 import { toast } from "sonner"
-import {
-  ArrowUpRightIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CropIcon,
-  DropletIcon,
-  HighlighterIcon,
-  MinusIcon,
-  MousePointer2Icon,
-  PlusIcon,
-  ScalingIcon,
-  SquareIcon,
-  Trash2Icon,
-  TypeIcon,
-  WandSparklesIcon,
-  ZoomInIcon,
-} from "lucide-react"
 
-import { Button } from "@/components/ui/button"
-import { ScrollArea, ScrollAreaContent } from "@/components/ui/scroll-area"
-import { Slider } from "@/components/ui/slider"
 import { Toaster } from "@/components/ui/sonner"
-import {
-  composeEffects,
-  estimateExport,
-  getSettings,
-  loadEditorImage,
-  sampleColor,
-  saveEditorExport,
-} from "@/lib/api"
-import type { AppSettings, ComposeEffects, EffectRegion, Rect } from "@/lib/types"
+import { copyText, getSettings, loadEditorImage, saveEditorExport, saveSettings } from "@/lib/api"
+import type { AppSettings, EditorUiSettings, Rect } from "@/lib/types"
 import "@/index.css"
 
-type Tool =
-  | "canvas"
-  | "text"
-  | "border"
-  | "blur"
-  | "highlight"
-  | "arrow"
-  | "magnifier"
-  | "crop"
-  | "resize"
-  | "color"
+import { EditorToolbar } from "./components/editor-toolbar"
+import { InlineTextEditor } from "./components/inline-text-editor"
+import { InspectorPanel } from "./components/inspector-panel"
+import { renderComposedBase } from "./effects-renderer"
+import {
+  applyHandleResizeToLayer,
+  arrowChordMid,
+  clamp,
+  clampPointToImage,
+  clampRectToImage,
+  createLoupeFromSource,
+  cursorForHandle,
+  hitTestLayer,
+  hitTestLayerHandle,
+  hitTestMagnifierPart,
+  hitTestRectHandles,
+  normalizeRect,
+  normalizeSquareRect,
+  resizeRectByHandle,
+  translateLayer,
+} from "./geometry"
+import { renderVectorLayers } from "./layer-renderer"
+import { renderEditorOverlay, type ColorLoupeState, type DragPreview } from "./overlay-renderer"
+import {
+  EDITOR_LIMITS,
+  normalizeArrowStyle,
+  normalizeHexColor,
+  normalizeMagnifierShape,
+  type ActiveHandle,
+  type CropAspectPreset,
+  type EditorTool,
+  type Layer,
+  type MagnifierPart,
+  type Point,
+  type SampledColor,
+} from "./types"
 
-type Layer =
-  | { id: string; type: "text"; x: number; y: number; width: number; height: number; text: string; color: string; size: number; bold: boolean }
-  | { id: string; type: "border"; rect: Rect; color: string; thickness: number }
-  | { id: string; type: "blur"; rect: Rect }
-  | { id: string; type: "highlight"; rect: Rect }
-  | { id: string; type: "arrow"; start: Rect; end: Rect; color: string; thickness: number; bowX: number; bowY: number }
-  | { id: string; type: "magnifier"; source: Rect; loupe: Rect; zoom: number }
+type BaseImage = {
+  url: string
+  width: number
+  height: number
+  element: HTMLImageElement
+}
 
-const TOOLS: { id: Tool; label: string; icon: typeof TypeIcon }[] = [
-  { id: "canvas", label: "Select", icon: MousePointer2Icon },
-  { id: "text", label: "Text", icon: TypeIcon },
-  { id: "arrow", label: "Arrow", icon: ArrowUpRightIcon },
-  { id: "border", label: "Border", icon: SquareIcon },
-  { id: "highlight", label: "Highlight", icon: HighlighterIcon },
-  { id: "blur", label: "Blur", icon: WandSparklesIcon },
-  { id: "magnifier", label: "Magnifier", icon: ZoomInIcon },
-  { id: "crop", label: "Crop", icon: CropIcon },
-  { id: "resize", label: "Resize", icon: ScalingIcon },
-  { id: "color", label: "Color", icon: DropletIcon },
-]
+type PointerInteraction =
+  | { kind: "pan"; startClientX: number; startClientY: number; scrollLeft: number; scrollTop: number }
+  | { kind: "draw"; tool: EditorTool; start: Point; current: Point }
+  | {
+      kind: "move"
+      layerId: string
+      origin: Layer
+      start: Point
+      magnifierPart?: MagnifierPart
+      moved: boolean
+    }
+  | {
+      kind: "resize-layer"
+      layerId: string
+      origin: Layer
+      handle: ActiveHandle
+      start: Point
+      moved: boolean
+    }
+  | {
+      kind: "resize-crop"
+      origin: Rect
+      handle: Extract<ActiveHandle, { kind: "crop" }>["handle"]
+      start: Point
+    }
 
-const MIN_ZOOM = 0.1
-const MAX_ZOOM = 8
-const ZOOM_STEP = 1.25
-const WHEEL_ZOOM_STEP = 1.1
-const MIN_DRAG_SIZE = 4
-const SELECTION_OFFSET = 6
 const REFERENCE_LONG_EDGE = 1920
-const FONT_SIZE_MIN = 18
-const FONT_SIZE_MAX = 128
-const STROKE_WIDTH_MIN = 2
-const STROKE_WIDTH_MAX = 100
 
-function newId() {
+function newId(): string {
   return crypto.randomUUID()
+}
+
+function aspectRatioValue(preset: CropAspectPreset): number | null {
+  switch (preset) {
+    case "16:9":
+      return 16 / 9
+    case "4:3":
+      return 4 / 3
+    case "1:1":
+      return 1
+    case "free":
+      return null
+  }
+}
+
+function buildCropRect(start: Point, current: Point, preset: CropAspectPreset, maxW: number, maxH: number): Rect {
+  const ratio = aspectRatioValue(preset)
+  if (!ratio) {
+    const raw = normalizeRect(start.x, start.y, current.x, current.y)
+    return {
+      x: clamp(raw.x, 0, maxW),
+      y: clamp(raw.y, 0, maxH),
+      width: Math.min(raw.width, maxW - clamp(raw.x, 0, maxW)),
+      height: Math.min(raw.height, maxH - clamp(raw.y, 0, maxH)),
+    }
+  }
+  const dx = current.x - start.x
+  const dy = current.y - start.y
+  const absW = Math.abs(dx)
+  const absH = Math.abs(dy)
+  let width = absW
+  let height = absW / ratio
+  if (height > absH && absH > 0) {
+    height = absH
+    width = absH * ratio
+  }
+  const endX = start.x + (dx >= 0 ? width : -width)
+  const endY = start.y + (dy >= 0 ? height : -height)
+  const raw = normalizeRect(start.x, start.y, clamp(endX, 0, maxW), clamp(endY, 0, maxH))
+  return raw
+}
+
+function buildLayerFromDrag(
+  tool: EditorTool,
+  start: Point,
+  current: Point,
+  settings: EditorUiSettings,
+  imageWidth: number,
+  imageHeight: number,
+): Layer | null {
+  const scaleFactor = Math.max(imageWidth, imageHeight) / REFERENCE_LONG_EDGE
+  const color = normalizeHexColor(settings.primaryColorHex, "#FF0066")
+  const thickness = Math.round(
+    clamp(
+      settings.primaryThickness * Math.max(0.75, scaleFactor),
+      EDITOR_LIMITS.thicknessMin,
+      EDITOR_LIMITS.thicknessMax,
+    ),
+  )
+
+  switch (tool) {
+    case "text": {
+      const rect = normalizeRect(start.x, start.y, current.x, current.y)
+      const fontSize = Math.round(
+        clamp(
+          settings.textSize * Math.max(0.75, scaleFactor),
+          EDITOR_LIMITS.fontSizeMin,
+          EDITOR_LIMITS.fontSizeMax,
+        ),
+      )
+      const defaultWrap = Math.round(clamp(fontSize * 12, 160, Math.max(160, imageWidth - rect.x)))
+      const wrapWidth =
+        rect.width >= 48
+          ? Math.round(clamp(rect.width, 48, Math.max(48, imageWidth - rect.x)))
+          : defaultWrap
+      return {
+        id: newId(),
+        visible: true,
+        type: "text",
+        x: Math.round(clamp(rect.x, 0, Math.max(0, imageWidth - 48))),
+        y: Math.round(clamp(rect.y, 0, Math.max(0, imageHeight - fontSize))),
+        wrapWidth,
+        text: "Text",
+        color,
+        fontFamily: settings.textFont || "Geist Variable",
+        size: fontSize,
+        bold: settings.textBoldEnabled,
+        italic: settings.textItalicEnabled,
+        hasBorder: settings.textBorderEnabled,
+        borderColor: normalizeHexColor(settings.textBorderColorHex, "#FFFFFF"),
+        borderThickness: settings.textBorderThickness,
+        hasShadow: settings.textShadowEnabled,
+      }
+    }
+    case "border": {
+      const rect = clampRectToImage(
+        normalizeRect(start.x, start.y, current.x, current.y),
+        imageWidth,
+        imageHeight,
+        EDITOR_LIMITS.minDragSize,
+      )
+      return {
+        id: newId(),
+        visible: true,
+        type: "border",
+        rect,
+        color,
+        thickness,
+        cornerRadius: settings.regionCornerRadius,
+        hasShadow: settings.borderShadowEnabled,
+      }
+    }
+    case "blur": {
+      const rect = clampRectToImage(
+        normalizeRect(start.x, start.y, current.x, current.y),
+        imageWidth,
+        imageHeight,
+        EDITOR_LIMITS.minDragSize,
+      )
+      return {
+        id: newId(),
+        visible: true,
+        type: "blur",
+        rect,
+        radius: settings.blurRadius,
+        feather: settings.blurFeather,
+        cornerRadius: settings.regionCornerRadius,
+      }
+    }
+    case "highlight": {
+      const rect = clampRectToImage(
+        normalizeRect(start.x, start.y, current.x, current.y),
+        imageWidth,
+        imageHeight,
+        EDITOR_LIMITS.minDragSize,
+      )
+      return {
+        id: newId(),
+        visible: true,
+        type: "highlight",
+        rect,
+        cornerRadius: settings.regionCornerRadius,
+      }
+    }
+    case "arrow": {
+      const p0 = clampPointToImage(start, imageWidth, imageHeight)
+      const p1 = clampPointToImage(current, imageWidth, imageHeight)
+      return {
+        id: newId(),
+        visible: true,
+        type: "arrow",
+        startX: p0.x,
+        startY: p0.y,
+        endX: p1.x,
+        endY: p1.y,
+        midX: (p0.x + p1.x) * 0.5,
+        midY: (p0.y + p1.y) * 0.5,
+        color,
+        thickness,
+        formStyle: normalizeArrowStyle(settings.arrowFormStyle),
+        hasBorder: settings.arrowBorderEnabled,
+        borderColor: normalizeHexColor(settings.arrowBorderColorHex, "#000000"),
+        borderThickness: settings.arrowBorderThickness,
+        hasShadow: settings.arrowShadowEnabled,
+      }
+    }
+    case "magnifier": {
+      const shape = normalizeMagnifierShape(settings.magnifierShape)
+      const rawSource =
+        shape === "Circle"
+          ? normalizeSquareRect(start.x, start.y, current.x, current.y)
+          : normalizeRect(start.x, start.y, current.x, current.y)
+      const source = clampRectToImage(rawSource, imageWidth, imageHeight, EDITOR_LIMITS.minRegionSize)
+      const zoom = clamp(
+        settings.magnifierZoom || 2,
+        EDITOR_LIMITS.magnifierZoomMin,
+        EDITOR_LIMITS.magnifierZoomMax,
+      )
+      const loupe = createLoupeFromSource(source, zoom, imageWidth, imageHeight)
+      return {
+        id: newId(),
+        visible: true,
+        type: "magnifier",
+        source,
+        loupe,
+        shape,
+        zoom,
+        color,
+        thickness,
+        hasShadow: settings.magnifierShadowEnabled,
+      }
+    }
+    default:
+      return null
+  }
+}
+
+function suffixFor(crop: Rect | null, scale: number): string {
+  if (crop && scale < 100) return "_crop_resized"
+  if (crop) return "_crop"
+  if (scale < 100) return "_resized"
+  return "_edited"
+}
+
+function toHex(r: number, g: number, b: number): string {
+  const hex = (n: number) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, "0")
+  return `#${hex(r)}${hex(g)}${hex(b)}`.toUpperCase()
+}
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"))
 }
 
 function EditorApp() {
   const path = new URLSearchParams(window.location.search).get("path") ?? ""
-  const [settings, setSettings] = useState<AppSettings | null>(null)
-  const [base, setBase] = useState<{ url: string; width: number; height: number } | null>(null)
-  const [composedUrl, setComposedUrl] = useState<string | null>(null)
+
+  const [appSettings, setAppSettings] = useState<AppSettings | null>(null)
+  const [base, setBase] = useState<BaseImage | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
   const [layers, setLayers] = useState<Layer[]>([])
   const [history, setHistory] = useState<Layer[][]>([[]])
   const [historyIndex, setHistoryIndex] = useState(0)
-  const [tool, setTool] = useState<Tool>("canvas")
+
+  const [tool, setTool] = useState<EditorTool>("canvas")
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [crop, setCrop] = useState<Rect | null>(null)
-  const [scale, setScale] = useState(100)
-  const [sampled, setSampled] = useState<string | null>(null)
-  const [encodedBytes, setEncodedBytes] = useState<number | null>(null)
-  const [drag, setDrag] = useState<{ startX: number; startY: number } | null>(null)
-  const [move, setMove] = useState<{
-    id: string
-    startX: number
-    startY: number
-    origin: Layer
-    moved: boolean
-  } | null>(null)
   const [editingTextId, setEditingTextId] = useState<string | null>(null)
+
+  const [crop, setCrop] = useState<Rect | null>(null)
+  const [cropAspect, setCropAspect] = useState<CropAspectPreset>("free")
+
+  const [scale, setScale] = useState(100)
+  const [estimatedBytes, setEstimatedBytes] = useState<number | null>(null)
+  const [estimatingBytes, setEstimatingBytes] = useState(false)
+  const [isFittingSize, setIsFittingSize] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+
+  const [sampledColor, setSampledColor] = useState<SampledColor | null>(null)
+  const [sampledHistory, setSampledHistory] = useState<SampledColor[]>([])
+  const [colorLoupe, setColorLoupe] = useState<ColorLoupeState | null>(null)
+
   const [zoom, setZoom] = useState(1)
   const [viewport, setViewport] = useState<{ width: number; height: number } | null>(null)
+  const [spacePressed, setSpacePressed] = useState(false)
+  const [cursorStyle, setCursorStyle] = useState<string>("default")
+  const [dragPreview, setDragPreview] = useState<DragPreview | null>(null)
+
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const imageRef = useRef<HTMLImageElement | null>(null)
-  const surfaceRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+  const composedBaseRef = useRef<HTMLCanvasElement | null>(null)
+  const interactionRef = useRef<PointerInteraction | null>(null)
   const layersRef = useRef<Layer[]>(layers)
-  const movedLayersRef = useRef<Layer[] | null>(null)
+  const pendingSettingsTimerRef = useRef<number | null>(null)
+  const estimateGenRef = useRef(0)
 
   useEffect(() => {
     layersRef.current = layers
   }, [layers])
 
-  const effects: ComposeEffects = useMemo(() => {
-    const editor = settings?.editor
-    return {
-      blurRegions: layers
-        .filter((layer): layer is Extract<Layer, { type: "blur" }> => layer.type === "blur")
-        .map((layer) => toRegion(layer.rect, editor?.regionCornerRadius ?? 8, editor?.blurFeather ?? 0)),
-      blurRadius: editor?.blurRadius ?? 6,
-      blurInvert: editor?.blurInvertMode ?? false,
-      highlightRegions: layers
-        .filter((layer): layer is Extract<Layer, { type: "highlight" }> => layer.type === "highlight")
-        .map((layer) => toRegion(layer.rect, editor?.regionCornerRadius ?? 8, 0)),
-      highlightDimPercent: editor?.highlightDimPercent ?? 35,
-      highlightInvert: editor?.highlightInvertMode ?? false,
-    }
-  }, [layers, settings])
+  const editorSettings = appSettings?.editor ?? null
 
-  const hasRustEffects =
-    effects.blurRegions.length > 0 || effects.highlightRegions.length > 0
+  // ---------------------------------------------------------------------------
+  // Load settings and lossless PNG source image
+  // ---------------------------------------------------------------------------
 
   useEffect(() => {
     document.documentElement.classList.add("dark")
-    void getSettings().then(setSettings)
+    void getSettings()
+      .then(setAppSettings)
+      .catch((error: unknown) => {
+        toast.error(error instanceof Error ? error.message : "Could not load settings")
+      })
+
     if (!path) {
+      setLoadError("No image path provided.")
       return
     }
-    void loadEditorImage(path).then((result) => {
-      setBase({ url: result.previewDataUrl, width: result.width, height: result.height })
-      setComposedUrl(result.previewDataUrl)
-    })
+
+    let cancelled = false
+    void loadEditorImage(path)
+      .then((result) => {
+        if (cancelled) return
+        const img = new Image()
+        img.onload = () => {
+          if (cancelled) return
+          setBase({
+            url: result.previewDataUrl,
+            width: result.width,
+            height: result.height,
+            element: img,
+          })
+        }
+        img.onerror = () => {
+          if (!cancelled) setLoadError("Could not decode the image.")
+        }
+        img.src = result.previewDataUrl
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setLoadError(error instanceof Error ? error.message : "Could not open image.")
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
   }, [path])
 
-  useEffect(() => {
-    if (!path) {
-      return
-    }
-    if (!hasRustEffects) {
-      setComposedUrl(null)
-      return
-    }
-    const handle = window.setTimeout(() => {
-      void composeEffects(path, effects).then((result) => setComposedUrl(result.previewDataUrl))
-    }, 120)
-    return () => window.clearTimeout(handle)
-  }, [effects, hasRustEffects, path])
-
-  useEffect(() => {
-    if (!path || tool !== "resize") {
-      return
-    }
-    const handle = window.setTimeout(() => {
-      void estimateExport(path, effects, crop, scale).then(setEncodedBytes)
-    }, 280)
-    return () => window.clearTimeout(handle)
-  }, [crop, effects, path, scale, tool])
-
-  useLayoutEffect(() => {
-    const surface = surfaceRef.current
-    if (!surface) {
-      return
-    }
-    setViewport({ width: surface.clientWidth, height: surface.clientHeight })
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) {
-        setViewport({ width: entry.contentRect.width, height: entry.contentRect.height })
+  // Debounced settings persistence
+  const updateEditorSettings = useCallback((patch: Partial<EditorUiSettings>) => {
+    setAppSettings((prev) => {
+      if (!prev) return prev
+      const next: AppSettings = { ...prev, editor: { ...prev.editor, ...patch } }
+      if (pendingSettingsTimerRef.current !== null) {
+        window.clearTimeout(pendingSettingsTimerRef.current)
       }
+      pendingSettingsTimerRef.current = window.setTimeout(() => {
+        void saveSettings(next).catch(() => {
+          // Non-fatal: keep editor responsive even if disk write fails
+        })
+      }, 350)
+      return next
     })
-    observer.observe(surface)
-    return () => observer.disconnect()
-  }, [base, settings])
-
-  const zoomBy = useCallback((factor: number) => {
-    setZoom((current) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, current * factor)))
   }, [])
 
-  // Shift+wheel zooms; a plain wheel keeps scrolling the zoomed image.
-  useEffect(() => {
-    const surface = surfaceRef.current
-    if (!surface) {
-      return
-    }
-    const onWheel = (event: WheelEvent) => {
-      if (!event.shiftKey) {
-        return
-      }
-      const delta = event.deltaY !== 0 ? event.deltaY : event.deltaX
-      if (delta === 0) {
-        return
-      }
-      event.preventDefault()
-      zoomBy(delta < 0 ? WHEEL_ZOOM_STEP : 1 / WHEEL_ZOOM_STEP)
-    }
-    surface.addEventListener("wheel", onWheel, { passive: false })
-    return () => surface.removeEventListener("wheel", onWheel)
-  }, [base, settings, zoomBy])
+  // ---------------------------------------------------------------------------
+  // History (Undo / Redo)
+  // ---------------------------------------------------------------------------
 
-  // Keep the zoomed image centered on the canvas area.
-  useLayoutEffect(() => {
-    const viewport = viewportRef.current
-    if (!viewport) {
-      return
-    }
-    viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2
-    viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2
-  }, [zoom])
-
-  const paint = useCallback(() => {
-    const canvas = canvasRef.current
-    const image = imageRef.current
-    if (!canvas || !image || !base) {
-      return
-    }
-    if (canvas.width !== base.width) {
-      canvas.width = base.width
-    }
-    if (canvas.height !== base.height) {
-      canvas.height = base.height
-    }
-    const ctx = canvas.getContext("2d")
-    if (!ctx) {
-      return
-    }
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
-    for (const layer of layers) {
-      paintLayer(ctx, layer, image, settings)
-    }
-    const selectedLayer = layers.find((layer) => layer.id === selectedId)
-    if (selectedLayer) {
-      paintSelection(ctx, selectedLayer)
-    }
-    if (crop) {
-      ctx.strokeStyle = "#ffffff"
-      ctx.setLineDash([6, 4])
-      ctx.strokeRect(crop.x, crop.y, crop.width, crop.height)
-      ctx.setLineDash([])
-    }
-  }, [base, crop, layers, selectedId, settings])
-
-  const paintRef = useRef(paint)
-  useEffect(() => {
-    paintRef.current = paint
-  }, [paint])
-
-  useEffect(() => {
-    const image = new Image()
-    image.src = composedUrl ?? base?.url ?? ""
-    image.onload = () => {
-      imageRef.current = image
-      paintRef.current()
-    }
-  }, [composedUrl, base])
-
-  useEffect(() => {
-    if (imageRef.current) {
-      paint()
-    }
-  }, [paint])
-
-  function commitLayers(next: Layer[]) {
-    const nextHistory = [...history.slice(0, historyIndex + 1), next]
-    setHistory(nextHistory)
-    setHistoryIndex(nextHistory.length - 1)
+  const commitLayers = useCallback((next: Layer[]) => {
+    setHistory((prev) => {
+      const sliced = prev.slice(0, historyIndex + 1)
+      return [...sliced, next]
+    })
+    setHistoryIndex((idx) => idx + 1)
     setLayers(next)
-  }
+  }, [historyIndex])
 
-  function undo() {
-    if (historyIndex === 0) {
-      return
-    }
-    const index = historyIndex - 1
-    setHistoryIndex(index)
-    setLayers(history[index] ?? [])
-  }
-
-  function redo() {
-    if (historyIndex >= history.length - 1) {
-      return
-    }
-    const index = historyIndex + 1
-    setHistoryIndex(index)
-    setLayers(history[index] ?? [])
-  }
-
-  function deleteLayer(id: string) {
-    commitLayers(layers.filter((layer) => layer.id !== id))
-    if (selectedId === id) {
-      setSelectedId(null)
-    }
-  }
-
-  function moveLayer(id: string, delta: number) {
-    const index = layers.findIndex((layer) => layer.id === id)
-    const target = index + delta
-    if (index < 0 || target < 0 || target >= layers.length) {
-      return
-    }
-    const next = [...layers]
-    const [layer] = next.splice(index, 1)
-    if (!layer) {
-      return
-    }
-    next.splice(target, 0, layer)
-    commitLayers(next)
-  }
-
-  function commitText(id: string, text: string) {
+  const undo = useCallback(() => {
+    if (historyIndex <= 0) return
+    const nextIdx = historyIndex - 1
+    setHistoryIndex(nextIdx)
+    setLayers(history[nextIdx] ?? [])
     setEditingTextId(null)
-    const layer = layers.find((item) => item.id === id)
-    if (!layer || layer.type !== "text" || text === layer.text) {
-      return
-    }
-    if (!text.trim()) {
-      deleteLayer(id)
-      return
-    }
-    commitLayers(
-      layers.map((item) =>
-        item.id === id && item.type === "text" ? { ...item, text } : item,
-      ),
-    )
-  }
+  }, [history, historyIndex])
 
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      const target = event.target
-      if (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        (target instanceof HTMLElement && target.isContentEditable)
-      ) {
+  const redo = useCallback(() => {
+    if (historyIndex >= history.length - 1) return
+    const nextIdx = historyIndex + 1
+    setHistoryIndex(nextIdx)
+    setLayers(history[nextIdx] ?? [])
+    setEditingTextId(null)
+  }, [history, historyIndex])
+
+  // ---------------------------------------------------------------------------
+  // Layer operations
+  // ---------------------------------------------------------------------------
+
+  const selectedLayer = useMemo(
+    () => layers.find((layer) => layer.id === selectedId) ?? null,
+    [layers, selectedId],
+  )
+
+  const editingTextLayer = useMemo(
+    () =>
+      layers.find(
+        (layer): layer is Extract<Layer, { type: "text" }> =>
+          layer.id === editingTextId && layer.type === "text",
+      ) ?? null,
+    [layers, editingTextId],
+  )
+
+  const deleteLayer = useCallback(
+    (id: string) => {
+      commitLayers(layersRef.current.filter((layer) => layer.id !== id))
+      if (selectedId === id) setSelectedId(null)
+      if (editingTextId === id) setEditingTextId(null)
+    },
+    [commitLayers, editingTextId, selectedId],
+  )
+
+  const toggleLayerVisibility = useCallback(
+    (id: string) => {
+      commitLayers(
+        layersRef.current.map((layer) =>
+          layer.id === id ? { ...layer, visible: !layer.visible } : layer,
+        ),
+      )
+    },
+    [commitLayers],
+  )
+
+  const moveLayerOrder = useCallback(
+    (id: string, delta: number) => {
+      const current = layersRef.current
+      const index = current.findIndex((layer) => layer.id === id)
+      const target = index + delta
+      if (index < 0 || target < 0 || target >= current.length) return
+      const next = [...current]
+      const [item] = next.splice(index, 1)
+      if (!item) return
+      next.splice(target, 0, item)
+      commitLayers(next)
+    },
+    [commitLayers],
+  )
+
+  const duplicateLayer = useCallback(
+    (id: string) => {
+      if (!base) return
+      const source = layersRef.current.find((layer) => layer.id === id)
+      if (!source) return
+      const shifted = translateLayer(source, 20, 20, base.width, base.height)
+      const clone: Layer = { ...shifted, id: newId(), visible: true }
+      commitLayers([...layersRef.current, clone])
+      setSelectedId(clone.id)
+    },
+    [base, commitLayers],
+  )
+
+  const updateSelectedLayer = useCallback(
+    (updater: (layer: Layer) => Layer, commit = true) => {
+      if (!selectedId) return
+      const next = layersRef.current.map((layer) =>
+        layer.id === selectedId ? updater(layer) : layer,
+      )
+      if (commit) {
+        commitLayers(next)
+      } else {
+        setLayers(next)
+      }
+    },
+    [commitLayers, selectedId],
+  )
+
+  const straightenArrow = useCallback(
+    (id: string) => {
+      commitLayers(
+        layersRef.current.map((layer) => {
+          if (layer.id !== id || layer.type !== "arrow") return layer
+          const mid = arrowChordMid(layer)
+          return { ...layer, midX: mid.x, midY: mid.y }
+        }),
+      )
+    },
+    [commitLayers],
+  )
+
+  const commitText = useCallback(
+    (id: string, text: string) => {
+      setEditingTextId(null)
+      const layer = layersRef.current.find((item) => item.id === id)
+      if (!layer || layer.type !== "text") return
+      if (!text.trim()) {
+        deleteLayer(id)
         return
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
-        event.preventDefault()
-        if (event.shiftKey) {
-          redo()
-        } else {
-          undo()
-        }
-        return
-      }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
-        event.preventDefault()
-        redo()
-        return
-      }
-      if ((event.key === "Delete" || event.key === "Backspace") && selectedId) {
-        event.preventDefault()
-        deleteLayer(selectedId)
-        return
-      }
-      if (event.key === "Escape") {
-        setSelectedId(null)
-        setCrop(null)
-        setDrag(null)
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [history, historyIndex, layers, selectedId])
+      if (text === layer.text) return
+      commitLayers(
+        layersRef.current.map((item) =>
+          item.id === id && item.type === "text" ? { ...item, text } : item,
+        ),
+      )
+    },
+    [commitLayers, deleteLayer],
+  )
 
-  function pointer(event: { clientX: number; clientY: number }) {
-    const canvas = canvasRef.current
-    if (!canvas) {
-      return { x: 0, y: 0 }
-    }
-    const bounds = canvas.getBoundingClientRect()
-    return {
-      x: ((event.clientX - bounds.left) / bounds.width) * canvas.width,
-      y: ((event.clientY - bounds.top) / bounds.height) * canvas.height,
-    }
-  }
+  // ---------------------------------------------------------------------------
+  // Viewport measurement & zoom
+  // ---------------------------------------------------------------------------
 
-  async function flattenAndSave(copy: boolean, suffix: string) {
-    const image = imageRef.current
-    if (!base || !image) {
-      return
-    }
-    const flatCanvas = document.createElement("canvas")
-    flatCanvas.width = base.width
-    flatCanvas.height = base.height
-    const flat = flatCanvas.getContext("2d")
-    if (!flat) {
-      return
-    }
-    flat.drawImage(image, 0, 0, flatCanvas.width, flatCanvas.height)
-    for (const layer of layers) {
-      paintLayer(flat, layer, image, settings)
-    }
-    const sourceX = crop?.x ?? 0
-    const sourceY = crop?.y ?? 0
-    const sourceW = crop?.width ?? flatCanvas.width
-    const sourceH = crop?.height ?? flatCanvas.height
-    const outW = Math.max(1, Math.round((sourceW * scale) / 100))
-    const outH = Math.max(1, Math.round((sourceH * scale) / 100))
-    const exportCanvas = document.createElement("canvas")
-    exportCanvas.width = outW
-    exportCanvas.height = outH
-    const ctx = exportCanvas.getContext("2d")
-    if (!ctx) {
-      return
-    }
-    ctx.imageSmoothingEnabled = true
-    ctx.drawImage(flatCanvas, sourceX, sourceY, sourceW, sourceH, 0, 0, outW, outH)
-    try {
-      const dataUrl = exportCanvas.toDataURL("image/png")
-      const output = await saveEditorExport(path, dataUrl, suffix, copy)
-      toast.success(`Saved ${output}`)
-      await getCurrentWebviewWindow().close()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save the image")
-    }
-  }
+  useLayoutEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const update = () => setViewport({ width: el.clientWidth, height: el.clientHeight })
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [base])
 
-  const editingText =
-    layers.find(
-      (layer): layer is Extract<Layer, { type: "text" }> =>
-        layer.id === editingTextId && layer.type === "text",
-    ) ?? null
-
-  // Contain the image in the canvas area so it always fills 99% of the
-  // limiting dimension (height for portraits, width for landscapes).
   const fitted = useMemo(() => {
     if (!base || !viewport || viewport.width <= 0 || viewport.height <= 0) {
       return null
     }
-    const fit = Math.min(
-      (viewport.width * 0.99) / base.width,
-      (viewport.height * 0.99) / base.height,
-    )
+    const pad = 32
+    const availW = Math.max(64, viewport.width - pad)
+    const availH = Math.max(64, viewport.height - pad)
+    const fit = Math.min(availW / base.width, availH / base.height)
     return {
+      fit,
       width: Math.max(1, Math.round(base.width * fit)),
       height: Math.max(1, Math.round(base.height * fit)),
     }
   }, [base, viewport])
 
   const display = fitted
-    ? { width: fitted.width * zoom, height: fitted.height * zoom }
+    ? {
+        width: Math.max(1, Math.round(fitted.width * zoom)),
+        height: Math.max(1, Math.round(fitted.height * zoom)),
+        scale: (fitted.width * zoom) / (base?.width ?? 1),
+      }
     : null
-  const contentSize =
-    display && viewport
-      ? {
-          width: Math.max(display.width, viewport.width),
-          height: Math.max(display.height, viewport.height),
-        }
-      : undefined
 
-  if (!base || !settings) {
-    return <div className="flex min-h-svh items-center justify-center bg-background">Opening editor…</div>
+  const zoomToActualSize = useCallback(() => {
+    if (!fitted) return
+    const actualZoom = clamp(1 / fitted.fit, EDITOR_LIMITS.minZoom, EDITOR_LIMITS.maxZoom)
+    setZoom(actualZoom)
+  }, [fitted])
+
+  const zoomBy = useCallback(
+    (factor: number, focalClient?: { x: number; y: number }) => {
+      const vp = viewportRef.current
+      setZoom((current) => {
+        const next = clamp(current * factor, EDITOR_LIMITS.minZoom, EDITOR_LIMITS.maxZoom)
+        if (vp && next !== current) {
+          const rect = vp.getBoundingClientRect()
+          const fx = focalClient ? focalClient.x - rect.left : vp.clientWidth / 2
+          const fy = focalClient ? focalClient.y - rect.top : vp.clientHeight / 2
+          const ratio = next / current
+          const nextScrollLeft = (vp.scrollLeft + fx) * ratio - fx
+          const nextScrollTop = (vp.scrollTop + fy) * ratio - fy
+          requestAnimationFrame(() => {
+            vp.scrollLeft = nextScrollLeft
+            vp.scrollTop = nextScrollTop
+          })
+        }
+        return next
+      })
+    },
+    [],
+  )
+
+  useEffect(() => {
+    const vp = viewportRef.current
+    if (!vp) return
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.shiftKey) return
+      const delta = event.deltaY !== 0 ? event.deltaY : event.deltaX
+      if (delta === 0) return
+      event.preventDefault()
+      zoomBy(
+        delta < 0 ? EDITOR_LIMITS.wheelZoomStep : 1 / EDITOR_LIMITS.wheelZoomStep,
+        { x: event.clientX, y: event.clientY },
+      )
+    }
+    vp.addEventListener("wheel", onWheel, { passive: false })
+    return () => vp.removeEventListener("wheel", onWheel)
+  }, [base, zoomBy])
+
+  // ---------------------------------------------------------------------------
+  // Pixel-effects base cache (recomputed only when base or blur/highlight change)
+  // ---------------------------------------------------------------------------
+
+  const pixelEffectsKey = useMemo(() => {
+    const relevant = layers.filter((l) => l.type === "blur" || l.type === "highlight")
+    return JSON.stringify({
+      relevant,
+      blurInvert: editorSettings?.blurInvertMode ?? false,
+      dim: editorSettings?.highlightDimPercent ?? 35,
+      highlightInvert: editorSettings?.highlightInvertMode ?? false,
+    })
+  }, [
+    layers,
+    editorSettings?.blurInvertMode,
+    editorSettings?.highlightDimPercent,
+    editorSettings?.highlightInvertMode,
+  ])
+
+  useEffect(() => {
+    if (!base) return
+    composedBaseRef.current = renderComposedBase(
+      base.element,
+      base.width,
+      base.height,
+      layers,
+      {
+        blurInvert: editorSettings?.blurInvertMode ?? false,
+        highlightDimPercent: editorSettings?.highlightDimPercent ?? 35,
+        highlightInvert: editorSettings?.highlightInvertMode ?? false,
+      },
+      composedBaseRef.current ?? undefined,
+    )
+  }, [base, pixelEffectsKey])
+
+  // ---------------------------------------------------------------------------
+  // Main canvas paint (composedBase + vector layers + interactive overlay)
+  // ---------------------------------------------------------------------------
+
+  const paint = useCallback(() => {
+    const canvas = canvasRef.current
+    const composedBase = composedBaseRef.current
+    if (!canvas || !base || !composedBase) return
+
+    if (canvas.width !== base.width) canvas.width = base.width
+    if (canvas.height !== base.height) canvas.height = base.height
+
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(composedBase, 0, 0, canvas.width, canvas.height)
+
+    // Render all visible vector layers (skipping the text layer currently being inline-edited)
+    renderVectorLayers(ctx, layers, composedBase, editingTextId)
+
+    // Render interactive overlay (live preview, crop, selection handles, color loupe)
+    renderEditorOverlay(ctx, {
+      imageWidth: base.width,
+      imageHeight: base.height,
+      displayScale: display?.scale ?? 1,
+      composedBase,
+      tool,
+      selectedLayer,
+      editingTextId,
+      crop,
+      dragPreview,
+      colorLoupe,
+    })
+  }, [
+    base,
+    pixelEffectsKey,
+    layers,
+    editingTextId,
+    display?.scale,
+    tool,
+    selectedLayer,
+    crop,
+    dragPreview,
+    colorLoupe,
+  ])
+
+  useEffect(() => {
+    paint()
+  }, [paint])
+
+  // ---------------------------------------------------------------------------
+  // Flatten & Export / Resize Size Estimation / Fit-to-KB
+  // ---------------------------------------------------------------------------
+
+  const buildExportCanvas = useCallback(
+    (targetScale: number): HTMLCanvasElement | null => {
+      if (!base) return null
+      const composedBase = renderComposedBase(base.element, base.width, base.height, layersRef.current, {
+        blurInvert: editorSettings?.blurInvertMode ?? false,
+        highlightDimPercent: editorSettings?.highlightDimPercent ?? 35,
+        highlightInvert: editorSettings?.highlightInvertMode ?? false,
+      })
+
+      const flat = document.createElement("canvas")
+      flat.width = base.width
+      flat.height = base.height
+      const flatCtx = flat.getContext("2d")
+      if (!flatCtx) return null
+      flatCtx.drawImage(composedBase, 0, 0)
+      renderVectorLayers(flatCtx, layersRef.current, composedBase, null)
+
+      const sx = crop?.x ?? 0
+      const sy = crop?.y ?? 0
+      const sw = crop?.width ?? base.width
+      const sh = crop?.height ?? base.height
+      const safeScale = clamp(Math.round(targetScale), 10, 100)
+      const outW = Math.max(1, Math.round((sw * safeScale) / 100))
+      const outH = Math.max(1, Math.round((sh * safeScale) / 100))
+
+      const out = document.createElement("canvas")
+      out.width = outW
+      out.height = outH
+      const outCtx = out.getContext("2d")
+      if (!outCtx) return null
+      outCtx.imageSmoothingEnabled = true
+      outCtx.imageSmoothingQuality = "high"
+      outCtx.drawImage(flat, sx, sy, sw, sh, 0, 0, outW, outH)
+      return out
+    },
+    [
+      base,
+      crop,
+      editorSettings?.blurInvertMode,
+      editorSettings?.highlightDimPercent,
+      editorSettings?.highlightInvertMode,
+    ],
+  )
+
+  // Live debounced PNG byte measurement when Resize tool is active
+  useEffect(() => {
+    if (tool !== "resize" || !base || isFittingSize) return
+    const gen = ++estimateGenRef.current
+    setEstimatingBytes(true)
+    const timer = window.setTimeout(async () => {
+      const out = buildExportCanvas(scale)
+      if (!out || gen !== estimateGenRef.current) return
+      const blob = await canvasToPngBlob(out)
+      if (gen !== estimateGenRef.current) return
+      setEstimatedBytes(blob ? blob.size : null)
+      setEstimatingBytes(false)
+    }, 240)
+    return () => window.clearTimeout(timer)
+  }, [tool, base, scale, crop, layers, isFittingSize, buildExportCanvas])
+
+  const fitToMaxKb = useCallback(
+    async (maxKb: number) => {
+      if (!base || isFittingSize) return
+      const targetBytes = Math.round(maxKb * 1024)
+      setIsFittingSize(true)
+      const gen = ++estimateGenRef.current
+      try {
+        // Binary search [10..100] for the largest scale whose encoded PNG <= targetBytes
+        let low = 10
+        let high = 100
+        let bestScale = 10
+        let bestBytes: number | null = null
+
+        while (low <= high) {
+          const mid = Math.floor((low + high) / 2)
+          const out = buildExportCanvas(mid)
+          if (!out) break
+          const blob = await canvasToPngBlob(out)
+          if (!blob) break
+          if (blob.size <= targetBytes) {
+            bestScale = mid
+            bestBytes = blob.size
+            low = mid + 1
+          } else {
+            high = mid - 1
+          }
+        }
+
+        if (gen !== estimateGenRef.current) return
+        if (bestBytes === null) {
+          const minOut = buildExportCanvas(10)
+          const minBlob = minOut ? await canvasToPngBlob(minOut) : null
+          setScale(10)
+          setEstimatedBytes(minBlob?.size ?? null)
+          toast.info("Even at 10% scale, the PNG is larger than the target size.")
+        } else {
+          setScale(bestScale)
+          setEstimatedBytes(bestBytes)
+          toast.success(`Fitted to ${bestScale}% (${Math.round(bestBytes / 1024)} KB)`)
+        }
+      } finally {
+        setIsFittingSize(false)
+      }
+    },
+    [base, buildExportCanvas, isFittingSize],
+  )
+
+  const flattenAndSave = useCallback(
+    async (copy: boolean) => {
+      if (!base || isSaving) return
+      setIsSaving(true)
+      try {
+        const out = buildExportCanvas(scale)
+        if (!out) {
+          toast.error("Could not prepare export image.")
+          return
+        }
+        const dataUrl = out.toDataURL("image/png")
+        const output = await saveEditorExport(path, dataUrl, suffixFor(crop, scale), copy)
+        toast.success(copy ? `Saved & copied ${output}` : `Saved ${output}`)
+        await getCurrentWebviewWindow().close()
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not save the image")
+      } finally {
+        setIsSaving(false)
+      }
+    },
+    [base, buildExportCanvas, crop, isSaving, path, scale],
+  )
+
+  // ---------------------------------------------------------------------------
+  // Keyboard shortcuts
+  // ---------------------------------------------------------------------------
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target
+      const inInput =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+
+      if (event.code === "Space" && !inInput) {
+        event.preventDefault()
+        setSpacePressed(true)
+        return
+      }
+
+      if (inInput) return
+
+      const ctrl = event.ctrlKey || event.metaKey
+      const key = event.key.toLowerCase()
+
+      if (ctrl && key === "z") {
+        event.preventDefault()
+        if (event.shiftKey) redo()
+        else undo()
+        return
+      }
+      if (ctrl && key === "y") {
+        event.preventDefault()
+        redo()
+        return
+      }
+      if (ctrl && key === "d" && selectedId) {
+        event.preventDefault()
+        duplicateLayer(selectedId)
+        return
+      }
+      if (ctrl && key === "s") {
+        event.preventDefault()
+        void flattenAndSave(event.shiftKey)
+        return
+      }
+      if (ctrl && key === "0") {
+        event.preventDefault()
+        setZoom(1)
+        return
+      }
+      if (ctrl && key === "1") {
+        event.preventDefault()
+        zoomToActualSize()
+        return
+      }
+
+      if ((event.key === "Delete" || event.key === "Backspace") && selectedId) {
+        event.preventDefault()
+        deleteLayer(selectedId)
+        return
+      }
+
+      if (event.key === "Escape") {
+        event.preventDefault()
+        interactionRef.current = null
+        setDragPreview(null)
+        setEditingTextId(null)
+        if (selectedId) {
+          setSelectedId(null)
+        } else if (tool !== "canvas") {
+          setTool("canvas")
+        }
+        return
+      }
+
+      // Arrow-key nudging for selected layer
+      if (
+        selectedId &&
+        base &&
+        (event.key === "ArrowUp" ||
+          event.key === "ArrowDown" ||
+          event.key === "ArrowLeft" ||
+          event.key === "ArrowRight")
+      ) {
+        event.preventDefault()
+        const step = event.shiftKey ? 10 : 1
+        const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0
+        const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0
+        updateSelectedLayer((l) => translateLayer(l, dx, dy, base.width, base.height))
+        return
+      }
+
+      // Single-key tool shortcuts (without modifiers)
+      if (!ctrl && !event.altKey) {
+        const toolMap: Record<string, EditorTool> = {
+          v: "canvas",
+          t: "text",
+          a: "arrow",
+          b: "border",
+          h: "highlight",
+          u: "blur",
+          m: "magnifier",
+          c: "crop",
+          r: "resize",
+          i: "color",
+        }
+        const nextTool = toolMap[key]
+        if (nextTool) {
+          event.preventDefault()
+          setTool(nextTool)
+          if (nextTool !== "canvas") setEditingTextId(null)
+        }
+      }
+    }
+
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "Space") {
+        setSpacePressed(false)
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown)
+    window.addEventListener("keyup", onKeyUp)
+    return () => {
+      window.removeEventListener("keydown", onKeyDown)
+      window.removeEventListener("keyup", onKeyUp)
+    }
+  }, [
+    base,
+    deleteLayer,
+    duplicateLayer,
+    flattenAndSave,
+    redo,
+    selectedId,
+    tool,
+    undo,
+    updateSelectedLayer,
+    zoomToActualSize,
+  ])
+
+  // ---------------------------------------------------------------------------
+  // Pointer coordinate & color sampling helpers
+  // ---------------------------------------------------------------------------
+
+  const toImagePoint = (event: { clientX: number; clientY: number }): Point => {
+    const canvas = canvasRef.current
+    if (!canvas) return { x: 0, y: 0 }
+    const rect = canvas.getBoundingClientRect()
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
+    }
   }
 
+  const samplePixelAt = (point: Point): SampledColor | null => {
+    const composedBase = composedBaseRef.current
+    if (!base || !composedBase) return null
+    const px = clamp(Math.floor(point.x), 0, base.width - 1)
+    const py = clamp(Math.floor(point.y), 0, base.height - 1)
+
+    // Sample from a 1x1 temporary canvas with base + vector layers so annotations are also sampleable
+    const temp = document.createElement("canvas")
+    temp.width = 1
+    temp.height = 1
+    const tCtx = temp.getContext("2d")
+    if (!tCtx) return null
+    tCtx.translate(-px, -py)
+    tCtx.drawImage(composedBase, 0, 0)
+    renderVectorLayers(tCtx, layersRef.current, composedBase, null)
+    const data = tCtx.getImageData(0, 0, 1, 1).data
+    const r = data[0] ?? 0
+    const g = data[1] ?? 0
+    const b = data[2] ?? 0
+    return { hex: toHex(r, g, b), r, g, b, x: px, y: py }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Canvas pointer handlers
+  // ---------------------------------------------------------------------------
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!base || !editorSettings) return
+
+    // Middle-click or Space+click -> Pan viewport
+    if (event.button === 1 || (spacePressed && event.button === 0)) {
+      const vp = viewportRef.current
+      if (!vp) return
+      event.preventDefault()
+      interactionRef.current = {
+        kind: "pan",
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        scrollLeft: vp.scrollLeft,
+        scrollTop: vp.scrollTop,
+      }
+      event.currentTarget.setPointerCapture(event.pointerId)
+      return
+    }
+
+    if (event.button !== 0) return
+
+    const point = toImagePoint(event)
+    const displayScale = display?.scale ?? 1
+
+    // Color picker tool
+    if (tool === "color") {
+      const sampled = samplePixelAt(point)
+      if (sampled) {
+        setSampledColor(sampled)
+        setSampledHistory((prev) => [
+          sampled,
+          ...prev.filter((item) => item.hex !== sampled.hex).slice(0, 9),
+        ])
+        void copyText(sampled.hex).catch(() => {})
+        toast.success(`Sampled ${sampled.hex} (copied)`)
+      }
+      return
+    }
+
+    // Resize tool doesn't draw on canvas
+    if (tool === "resize") {
+      return
+    }
+
+    // Crop tool: check existing crop handles first, else start new crop drag
+    if (tool === "crop") {
+      if (crop) {
+        const hitRadius = Math.max(8, 11 / Math.max(displayScale, 0.1))
+        const cropHandle = hitTestRectHandles(crop, point.x, point.y, hitRadius)
+        if (cropHandle) {
+          interactionRef.current = {
+            kind: "resize-crop",
+            origin: crop,
+            handle: cropHandle,
+            start: point,
+          }
+          event.currentTarget.setPointerCapture(event.pointerId)
+          return
+        }
+      }
+      interactionRef.current = { kind: "draw", tool: "crop", start: point, current: point }
+      setDragPreview({ kind: "crop", rect: normalizeRect(point.x, point.y, point.x, point.y) })
+      event.currentTarget.setPointerCapture(event.pointerId)
+      return
+    }
+
+    // Select ("canvas") tool
+    if (tool === "canvas") {
+      setEditingTextId(null)
+
+      // 1. Check resize/bend handles of currently selected layer
+      if (selectedLayer) {
+        const handle = hitTestLayerHandle(selectedLayer, point.x, point.y, displayScale)
+        if (handle) {
+          interactionRef.current = {
+            kind: "resize-layer",
+            layerId: selectedLayer.id,
+            origin: selectedLayer,
+            handle,
+            start: point,
+            moved: false,
+          }
+          event.currentTarget.setPointerCapture(event.pointerId)
+          return
+        }
+      }
+
+      // 2. Check existing crop handles if a crop is active
+      if (crop) {
+        const hitRadius = Math.max(8, 11 / Math.max(displayScale, 0.1))
+        const cropHandle = hitTestRectHandles(crop, point.x, point.y, hitRadius)
+        if (cropHandle) {
+          interactionRef.current = {
+            kind: "resize-crop",
+            origin: crop,
+            handle: cropHandle,
+            start: point,
+          }
+          event.currentTarget.setPointerCapture(event.pointerId)
+          return
+        }
+      }
+
+      // 3. Hit-test topmost visible layer
+      const hit = [...layersRef.current]
+        .reverse()
+        .find((layer) => hitTestLayer(layer, point.x, point.y, displayScale))
+
+      if (hit) {
+        setSelectedId(hit.id)
+        const magnifierPart =
+          hit.type === "magnifier" ? (hitTestMagnifierPart(hit, point.x, point.y) ?? undefined) : undefined
+        interactionRef.current = {
+          kind: "move",
+          layerId: hit.id,
+          origin: hit,
+          start: point,
+          magnifierPart,
+          moved: false,
+        }
+        event.currentTarget.setPointerCapture(event.pointerId)
+      } else {
+        setSelectedId(null)
+      }
+      return
+    }
+
+    // Draw tools (text, arrow, border, highlight, blur, magnifier)
+    setEditingTextId(null)
+    interactionRef.current = { kind: "draw", tool, start: point, current: point }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!base || !editorSettings) return
+    const interaction = interactionRef.current
+    const point = toImagePoint(event)
+    const displayScale = display?.scale ?? 1
+
+    // Hover feedback when no active drag
+    if (!interaction) {
+      if (tool === "color") {
+        const sampled = samplePixelAt(point)
+        setColorLoupe(sampled ? { point, hex: sampled.hex } : null)
+        setCursorStyle("crosshair")
+        return
+      }
+      if (colorLoupe) setColorLoupe(null)
+
+      if (spacePressed) {
+        setCursorStyle("grab")
+        return
+      }
+      if (tool === "canvas") {
+        if (selectedLayer) {
+          const h = hitTestLayerHandle(selectedLayer, point.x, point.y, displayScale)
+          if (h) {
+            setCursorStyle(cursorForHandle(h))
+            return
+          }
+        }
+        if (crop) {
+          const hitRadius = Math.max(8, 11 / Math.max(displayScale, 0.1))
+          const ch = hitTestRectHandles(crop, point.x, point.y, hitRadius)
+          if (ch) {
+            setCursorStyle(cursorForHandle({ kind: "crop", handle: ch }))
+            return
+          }
+        }
+        const hit = [...layersRef.current]
+          .reverse()
+          .find((l) => hitTestLayer(l, point.x, point.y, displayScale))
+        setCursorStyle(hit ? "move" : "default")
+        return
+      }
+      if (tool === "crop" && crop) {
+        const hitRadius = Math.max(8, 11 / Math.max(displayScale, 0.1))
+        const ch = hitTestRectHandles(crop, point.x, point.y, hitRadius)
+        setCursorStyle(ch ? cursorForHandle({ kind: "crop", handle: ch }) : "crosshair")
+        return
+      }
+      setCursorStyle(tool === "resize" ? "default" : "crosshair")
+      return
+    }
+
+    // Active drag interactions
+    if (interaction.kind === "pan") {
+      const vp = viewportRef.current
+      if (!vp) return
+      vp.scrollLeft = interaction.scrollLeft - (event.clientX - interaction.startClientX)
+      vp.scrollTop = interaction.scrollTop - (event.clientY - interaction.startClientY)
+      setCursorStyle("grabbing")
+      return
+    }
+
+    if (interaction.kind === "move") {
+      const dx = point.x - interaction.start.x
+      const dy = point.y - interaction.start.y
+      if (!interaction.moved && Math.hypot(dx, dy) < 1.5) return
+      interaction.moved = true
+      const movedLayer = translateLayer(
+        interaction.origin,
+        dx,
+        dy,
+        base.width,
+        base.height,
+        interaction.magnifierPart,
+      )
+      setLayers(
+        layersRef.current.map((layer) => (layer.id === interaction.layerId ? movedLayer : layer)),
+      )
+      return
+    }
+
+    if (interaction.kind === "resize-layer") {
+      interaction.moved = true
+      const resized = applyHandleResizeToLayer(
+        interaction.origin,
+        interaction.handle,
+        point,
+        interaction.start,
+        base.width,
+        base.height,
+      )
+      setLayers(
+        layersRef.current.map((layer) => (layer.id === interaction.layerId ? resized : layer)),
+      )
+      return
+    }
+
+    if (interaction.kind === "resize-crop") {
+      const dx = point.x - interaction.start.x
+      const dy = point.y - interaction.start.y
+      const nextCrop = resizeRectByHandle(
+        interaction.origin,
+        interaction.handle,
+        dx,
+        dy,
+        base.width,
+        base.height,
+        cropAspect === "1:1",
+      )
+      setCrop(nextCrop)
+      return
+    }
+
+    if (interaction.kind === "draw") {
+      interaction.current = point
+      if (interaction.tool === "crop") {
+        setDragPreview({
+          kind: "crop",
+          rect: buildCropRect(interaction.start, point, cropAspect, base.width, base.height),
+        })
+        return
+      }
+      if (
+        interaction.tool === "blur" ||
+        interaction.tool === "highlight" ||
+        interaction.tool === "text"
+      ) {
+        setDragPreview({
+          kind: "region",
+          tool: interaction.tool,
+          rect: normalizeRect(interaction.start.x, interaction.start.y, point.x, point.y),
+        })
+        return
+      }
+      const previewLayer = buildLayerFromDrag(
+        interaction.tool,
+        interaction.start,
+        point,
+        editorSettings,
+        base.width,
+        base.height,
+      )
+      if (previewLayer) {
+        setDragPreview({ kind: "layer", layer: previewLayer })
+      }
+    }
+  }
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const interaction = interactionRef.current
+    interactionRef.current = null
+    setDragPreview(null)
+    if (!interaction || !base || !editorSettings) return
+
+    if (interaction.kind === "pan") {
+      setCursorStyle(spacePressed ? "grab" : "default")
+      return
+    }
+
+    if (interaction.kind === "move" || interaction.kind === "resize-layer") {
+      if (interaction.moved) {
+        commitLayers(layersRef.current)
+      }
+      return
+    }
+
+    if (interaction.kind === "resize-crop") {
+      return
+    }
+
+    if (interaction.kind === "draw") {
+      const end = toImagePoint(event)
+      if (interaction.tool === "crop") {
+        const nextCrop = buildCropRect(interaction.start, end, cropAspect, base.width, base.height)
+        if (nextCrop.width >= EDITOR_LIMITS.minDragSize && nextCrop.height >= EDITOR_LIMITS.minDragSize) {
+          setCrop(nextCrop)
+        }
+        return
+      }
+
+      const dist = Math.hypot(end.x - interaction.start.x, end.y - interaction.start.y)
+      if (interaction.tool !== "text" && dist < EDITOR_LIMITS.minDragSize) {
+        return
+      }
+
+      const layer = buildLayerFromDrag(
+        interaction.tool,
+        interaction.start,
+        end,
+        editorSettings,
+        base.width,
+        base.height,
+      )
+      if (layer) {
+        commitLayers([...layersRef.current, layer])
+        setSelectedId(layer.id)
+        setTool("canvas")
+        if (layer.type === "text") {
+          setEditingTextId(layer.id)
+        }
+      }
+    }
+  }
+
+  const handleDoubleClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!base) return
+    const point = toImagePoint(event)
+    const displayScale = display?.scale ?? 1
+    const hit = [...layersRef.current]
+      .reverse()
+      .find((layer) => layer.type === "text" && hitTestLayer(layer, point.x, point.y, displayScale))
+    if (hit) {
+      setTool("canvas")
+      setSelectedId(hit.id)
+      setEditingTextId(hit.id)
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
+
+  if (loadError) {
+    return (
+      <div className="flex h-svh flex-col items-center justify-center gap-2 bg-background p-6 text-center">
+        <p className="text-sm font-medium text-destructive">{loadError}</p>
+        <p className="text-xs text-muted-foreground">{path}</p>
+      </div>
+    )
+  }
+
+  if (!base || !editorSettings) {
+    return (
+      <div className="flex h-svh items-center justify-center bg-background text-sm text-muted-foreground">
+        Opening image editor…
+      </div>
+    )
+  }
+
+  const contentWidth =
+    display && viewport ? Math.max(display.width + 48, viewport.width) : undefined
+  const contentHeight =
+    display && viewport ? Math.max(display.height + 48, viewport.height) : undefined
+
   return (
-    <div className="flex h-svh flex-col bg-background">
-      <header className="flex items-center gap-2 overflow-x-auto border-b px-3 py-2">
-        {TOOLS.map((item) => {
-          const Icon = item.icon
-          return (
-            <Button
-              key={item.id}
-              size="sm"
-              variant={tool === item.id ? "secondary" : "ghost"}
-              aria-pressed={tool === item.id}
-              onClick={() => setTool(item.id)}
-            >
-              <Icon data-icon="inline-start" />
-              {item.label}
-            </Button>
-          )
-        })}
-        <div className="ml-auto flex items-center gap-2">
-          <div className="flex items-center gap-0.5 rounded-lg border border-border p-0.5">
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Zoom out"
-              title="Zoom out (Shift+scroll)"
-              disabled={zoom <= MIN_ZOOM}
-              onClick={() => zoomBy(1 / ZOOM_STEP)}
-            >
-              <MinusIcon />
-            </Button>
-            <Button
-              variant="ghost"
-              size="xs"
-              className="min-w-12 tabular-nums"
-              title="Reset zoom to fit"
-              onClick={() => setZoom(1)}
-            >
-              {Math.round(zoom * 100)}%
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Zoom in"
-              title="Zoom in (Shift+scroll)"
-              disabled={zoom >= MAX_ZOOM}
-              onClick={() => zoomBy(ZOOM_STEP)}
-            >
-              <PlusIcon />
-            </Button>
-          </div>
-          <Button variant="outline" size="sm" onClick={undo}>
-            Undo
-          </Button>
-          <Button variant="outline" size="sm" onClick={redo}>
-            Redo
-          </Button>
-        </div>
-      </header>
-      <div className="flex min-h-0 flex-1">
-        <ScrollArea
-          ref={surfaceRef}
-          viewportRef={viewportRef}
-          className="min-w-0 flex-1 bg-muted/30"
+    <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground select-none">
+      <EditorToolbar
+        tool={tool}
+        onSelectTool={(nextTool) => {
+          setTool(nextTool)
+          if (nextTool !== "canvas") setEditingTextId(null)
+        }}
+        canUndo={historyIndex > 0}
+        canRedo={historyIndex < history.length - 1}
+        onUndo={undo}
+        onRedo={redo}
+        zoom={zoom}
+        onZoomBy={(factor) => zoomBy(factor)}
+        onZoomResetFit={() => setZoom(1)}
+        onZoomActualSize={zoomToActualSize}
+        hasCrop={crop !== null}
+      />
+
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Canvas Viewport */}
+        <div
+          ref={viewportRef}
+          className="relative min-w-0 flex-1 overflow-auto bg-[#0c0d10]"
+          style={{
+            backgroundImage:
+              "radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px)",
+            backgroundSize: "20px 20px",
+          }}
         >
-          <ScrollAreaContent
+          <div
             className="flex items-center justify-center"
-            style={contentSize}
+            style={{ width: contentWidth, height: contentHeight }}
           >
-            <div className="relative shrink-0" style={display ?? undefined}>
+            <div
+              className="relative shrink-0 shadow-[0_12px_40px_rgba(0,0,0,0.65)] ring-1 ring-white/10"
+              style={
+                display
+                  ? {
+                      width: display.width,
+                      height: display.height,
+                      // Subtle checkerboard behind transparent PNGs
+                      backgroundImage:
+                        "linear-gradient(45deg, #1b1d24 25%, transparent 25%), linear-gradient(-45deg, #1b1d24 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1b1d24 75%), linear-gradient(-45deg, transparent 75%, #1b1d24 75%)",
+                      backgroundSize: "16px 16px",
+                      backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0px",
+                      backgroundColor: "#14161b",
+                    }
+                  : undefined
+              }
+            >
               <canvas
                 ref={canvasRef}
-                className="block size-full bg-black shadow-sm"
-                onPointerDown={async (event) => {
-                  const point = pointer(event)
-                  if (tool === "color") {
-                    const hex = await sampleColor(path, effects, Math.floor(point.x), Math.floor(point.y))
-                    setSampled(hex)
-                    return
-                  }
-                  if (tool === "canvas") {
-                    const hit = [...layers].reverse().find((layer) => hitTest(layer, point.x, point.y))
-                    setSelectedId(hit?.id ?? null)
-                    setEditingTextId(null)
-                    setMove(
-                      hit
-                        ? { id: hit.id, startX: point.x, startY: point.y, origin: hit, moved: false }
-                        : null,
-                    )
-                    if (hit) {
-                      event.currentTarget.setPointerCapture(event.pointerId)
-                    }
-                    return
-                  }
-                  setEditingTextId(null)
-                  setDrag({ startX: point.x, startY: point.y })
-                  event.currentTarget.setPointerCapture(event.pointerId)
+                className="block size-full touch-none"
+                style={{ cursor: cursorStyle }}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={() => {
+                  interactionRef.current = null
+                  setDragPreview(null)
                 }}
-                onPointerMove={(event) => {
-                  if (!move) {
-                    return
-                  }
-                  const point = pointer(event)
-                  const dx = point.x - move.startX
-                  const dy = point.y - move.startY
-                  if (!move.moved && Math.hypot(dx, dy) < 1) {
-                    return
-                  }
-                  const next = layersRef.current.map((layer) =>
-                    layer.id === move.id ? translateLayer(move.origin, dx, dy) : layer,
-                  )
-                  movedLayersRef.current = next
-                  setLayers(next)
-                  if (!move.moved) {
-                    setMove({ ...move, moved: true })
-                  }
+                onPointerLeave={() => {
+                  if (colorLoupe) setColorLoupe(null)
                 }}
-                onPointerUp={(event) => {
-                  if (move) {
-                    if (move.moved && movedLayersRef.current) {
-                      commitLayers(movedLayersRef.current)
-                    }
-                    movedLayersRef.current = null
-                    setMove(null)
-                    setSelectedId(move.id)
-                    return
-                  }
-                  if (!drag) {
-                    return
-                  }
-                  const point = pointer(event)
-                  const rect = normalizeRect(drag.startX, drag.startY, point.x, point.y)
-                  const tooSmall =
-                    tool === "arrow"
-                      ? Math.hypot(rect.width, rect.height) < MIN_DRAG_SIZE
-                      : rect.width < MIN_DRAG_SIZE || rect.height < MIN_DRAG_SIZE
-                  if (tool === "crop") {
-                    if (!tooSmall) {
-                      setCrop(rect)
-                    }
-                    setDrag(null)
-                    return
-                  }
-                  if (tool !== "text" && tooSmall) {
-                    setDrag(null)
-                    return
-                  }
-                  const color = settings.editor.primaryColorHex
-                  const thickness = settings.editor.primaryThickness
-                  const layer = createLayer(
-                    tool,
-                    rect,
-                    color,
-                    thickness,
-                    settings,
-                    base.width,
-                    base.height,
-                  )
-                  if (layer) {
-                    commitLayers([...layers, layer])
-                    setSelectedId(layer.id)
-                    setTool("canvas")
-                    if (layer.type === "text") {
-                      setEditingTextId(layer.id)
-                    }
-                  }
-                  setDrag(null)
-                }}
-                onDoubleClick={(event) => {
-                  const point = pointer(event)
-                  const hit = [...layers]
-                    .reverse()
-                    .find((layer) => layer.type === "text" && hitTest(layer, point.x, point.y))
-                  if (hit) {
-                    setSelectedId(hit.id)
-                    setEditingTextId(hit.id)
-                  }
-                }}
+                onDoubleClick={handleDoubleClick}
               />
-              {editingText ? (
+
+              {editingTextLayer && display ? (
                 <InlineTextEditor
-                  key={editingText.id}
-                  layer={editingText}
-                  scale={display ? display.width / base.width : 1}
-                  canvasWidth={display?.width ?? 0}
-                  canvasHeight={display?.height ?? 0}
-                  onCommit={(text) => commitText(editingText.id, text)}
+                  key={editingTextLayer.id}
+                  layer={editingTextLayer}
+                  scale={display.scale}
+                  canvasWidth={display.width}
+                  canvasHeight={display.height}
+                  onCommit={(text) => commitText(editingTextLayer.id, text)}
                   onCancel={() => setEditingTextId(null)}
                 />
               ) : null}
             </div>
-          </ScrollAreaContent>
-        </ScrollArea>
-        <aside className="flex w-72 flex-col gap-4 overflow-auto border-l p-4">
-          <section className="flex flex-col gap-2">
-            <div>
-              <h2 className="text-sm font-semibold">Layers</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Reorder, select, or remove annotations. Double-click text on the image to edit it.
-              </p>
-            </div>
-            {layers.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No layers yet. Draw with a tool to add one.
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-1">
-                {[...layers].reverse().map((layer) => {
-                  const index = layers.findIndex((item) => item.id === layer.id)
-                  return (
-                    <li key={layer.id}>
-                      <div
-                        className="flex items-center gap-1 rounded-lg px-1.5 py-1 hover:bg-muted data-[active=true]:bg-muted"
-                        data-active={selectedId === layer.id}
-                      >
-                        <button
-                          type="button"
-                          className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm"
-                          onClick={() => setSelectedId(layer.id)}
-                        >
-                          {layerIcon(layer.type)}
-                          <span className="truncate">{layerLabel(layer)}</span>
-                        </button>
-                        <div className="flex shrink-0 items-center gap-0.5">
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label="Move layer up"
-                            disabled={index >= layers.length - 1}
-                            onClick={() => moveLayer(layer.id, 1)}
-                          >
-                            <ChevronUpIcon />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label="Move layer down"
-                            disabled={index <= 0}
-                            onClick={() => moveLayer(layer.id, -1)}
-                          >
-                            <ChevronDownIcon />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label="Delete layer"
-                            onClick={() => deleteLayer(layer.id)}
-                          >
-                            <Trash2Icon />
-                          </Button>
-                        </div>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </section>
-          {tool === "crop" || crop ? (
-            <div className="flex flex-col gap-2 text-sm">
-              {tool === "crop" ? (
-                <p className="text-muted-foreground">
-                  Drag on the image to set the crop. It is applied when you save.
-                </p>
-              ) : null}
-              {crop ? (
-                <>
-                  <p className="font-mono text-xs">
-                    {crop.width} × {crop.height} px
-                  </p>
-                  <Button variant="outline" size="sm" onClick={() => setCrop(null)}>
-                    Clear crop
-                  </Button>
-                </>
-              ) : null}
-            </div>
-          ) : null}
-          {tool === "resize" ? (
-            <div className="flex flex-col gap-2">
-              <p className="text-sm">Scale {scale}%</p>
-              <Slider min={10} max={100} value={[scale]} onValueChange={(value) => setScale(firstSliderValue(value, 100))} />
-              <p className="text-xs text-muted-foreground">
-                {encodedBytes ? `${(encodedBytes / 1024).toFixed(0)} KB encoded` : "Estimating…"}
-              </p>
-            </div>
-          ) : null}
-          {tool === "color" ? (
-            <p className="font-mono text-sm">{sampled ?? "Click the image to sample"}</p>
-          ) : null}
-          <div className="mt-auto flex flex-col gap-2">
-            <Button onClick={() => void flattenAndSave(true, suffixFor(crop, scale))}>
-              Save, copy and close
-            </Button>
-            <Button variant="outline" onClick={() => void flattenAndSave(false, suffixFor(crop, scale))}>
-              Save and close
-            </Button>
           </div>
-        </aside>
+        </div>
+
+        {/* Right Studio Inspector & Layers */}
+        <InspectorPanel
+          tool={tool}
+          settings={editorSettings}
+          onUpdateSettings={updateEditorSettings}
+          layers={layers}
+          selectedLayer={selectedLayer}
+          onSelectLayer={(id) => {
+            setSelectedId(id)
+            setTool("canvas")
+            setEditingTextId(null)
+          }}
+          onUpdateSelectedLayer={updateSelectedLayer}
+          onToggleLayerVisibility={toggleLayerVisibility}
+          onMoveLayer={moveLayerOrder}
+          onDuplicateLayer={duplicateLayer}
+          onDeleteLayer={deleteLayer}
+          onStartEditText={(id) => {
+            setSelectedId(id)
+            setTool("canvas")
+            setEditingTextId(id)
+          }}
+          onStraightenArrow={straightenArrow}
+          imageWidth={base.width}
+          imageHeight={base.height}
+          zoom={zoom}
+          onSetZoom={(nextZoom) =>
+            setZoom(clamp(nextZoom, EDITOR_LIMITS.minZoom, EDITOR_LIMITS.maxZoom))
+          }
+          onZoomResetFit={() => setZoom(1)}
+          onZoomActualSize={zoomToActualSize}
+          crop={crop}
+          cropAspect={cropAspect}
+          onCropAspectChange={setCropAspect}
+          onClearCrop={() => setCrop(null)}
+          scale={scale}
+          onScaleChange={setScale}
+          estimatedBytes={estimatedBytes}
+          estimatingBytes={estimatingBytes}
+          isFittingSize={isFittingSize}
+          onFitToMaxKb={(kb) => void fitToMaxKb(kb)}
+          sampledColor={sampledColor}
+          sampledHistory={sampledHistory}
+          onCopyColorValue={(value, label) => {
+            void copyText(value)
+              .then(() => toast.success(`Copied ${label}: ${value}`))
+              .catch(() => toast.error("Could not copy to clipboard"))
+          }}
+          onSave={(copy) => void flattenAndSave(copy)}
+          isSaving={isSaving}
+        />
       </div>
-      <Toaster />
+
+      <Toaster position="bottom-left" />
     </div>
-  )
-}
-
-function toRegion(rect: Rect, cornerRadius: number, feather: number): EffectRegion {
-  return { ...rect, cornerRadius, feather }
-}
-
-function normalizeRect(x0: number, y0: number, x1: number, y1: number): Rect {
-  return {
-    x: Math.round(Math.min(x0, x1)),
-    y: Math.round(Math.min(y0, y1)),
-    width: Math.round(Math.abs(x1 - x0)),
-    height: Math.round(Math.abs(y1 - y0)),
-  }
-}
-
-function imageScale(width: number, height: number) {
-  const longEdge = Math.max(width, height)
-  return longEdge > 0 ? longEdge / REFERENCE_LONG_EDGE : 1
-}
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value))
-}
-
-function createLayer(
-  tool: Tool,
-  rect: Rect,
-  color: string,
-  thickness: number,
-  settings: AppSettings,
-  imageWidth: number,
-  imageHeight: number,
-): Layer | null {
-  const scale = imageScale(imageWidth, imageHeight)
-  const fontSize = Math.round(clamp(settings.editor.textSize * scale, FONT_SIZE_MIN, FONT_SIZE_MAX))
-  const strokeWidth = Math.round(
-    clamp(thickness * scale, STROKE_WIDTH_MIN, STROKE_WIDTH_MAX),
-  )
-
-  switch (tool) {
-    case "text": {
-      const maxWidth = Math.max(120, imageWidth - rect.x)
-      const maxHeight = Math.max(40, imageHeight - rect.y)
-      return {
-        id: newId(),
-        type: "text",
-        x: rect.x,
-        y: rect.y,
-        width: Math.round(clamp(Math.max(rect.width, fontSize * 10), 120, maxWidth)),
-        height: Math.round(clamp(Math.max(rect.height, fontSize * 1.6), 40, maxHeight)),
-        text: "Text",
-        color,
-        size: fontSize,
-        bold: settings.editor.textBoldEnabled,
-      }
-    }
-    case "border":
-      return { id: newId(), type: "border", rect, color, thickness: strokeWidth }
-    case "blur":
-      return { id: newId(), type: "blur", rect }
-    case "highlight":
-      return { id: newId(), type: "highlight", rect }
-    case "arrow":
-      return {
-        id: newId(),
-        type: "arrow",
-        start: { x: rect.x, y: rect.y, width: 0, height: 0 },
-        end: { x: rect.x + rect.width, y: rect.y + rect.height, width: 0, height: 0 },
-        color,
-        thickness: strokeWidth,
-        bowX: rect.x + rect.width / 2,
-        bowY: rect.y + rect.height / 2,
-      }
-    case "magnifier":
-      return {
-        id: newId(),
-        type: "magnifier",
-        source: rect,
-        loupe: { x: rect.x + rect.width + 24, y: rect.y, width: rect.width * 2, height: rect.height * 2 },
-        zoom: settings.editor.magnifierZoom,
-      }
-    case "canvas":
-    case "crop":
-    case "resize":
-    case "color":
-      return null
-    default: {
-      const exhaustive: never = tool
-      return exhaustive
-    }
-  }
-}
-
-function hitTest(layer: Layer, x: number, y: number) {
-  switch (layer.type) {
-    case "text":
-      return x >= layer.x && y >= layer.y && x <= layer.x + layer.width && y <= layer.y + layer.height
-    case "border":
-    case "blur":
-    case "highlight":
-      return contains(layer.rect, x, y)
-    case "arrow":
-      return dist(layer.start.x, layer.start.y, x, y) < 24 || dist(layer.end.x, layer.end.y, x, y) < 24
-    case "magnifier":
-      return contains(layer.source, x, y) || contains(layer.loupe, x, y)
-    default: {
-      const exhaustive: never = layer
-      return exhaustive
-    }
-  }
-}
-
-function contains(rect: Rect, x: number, y: number) {
-  return x >= rect.x && y >= rect.y && x <= rect.x + rect.width && y <= rect.y + rect.height
-}
-
-function dist(x0: number, y0: number, x1: number, y1: number) {
-  return Math.hypot(x1 - x0, y1 - y0)
-}
-
-function paintLayer(
-  ctx: CanvasRenderingContext2D,
-  layer: Layer,
-  image: HTMLImageElement,
-  settings: AppSettings | null,
-) {
-  ctx.save()
-  if (layer.type === "text") {
-    ctx.fillStyle = layer.color
-    ctx.font = `${layer.bold ? "700" : "400"} ${layer.size}px "Geist Variable", sans-serif`
-    ctx.textBaseline = "top"
-    const lineHeight = layer.size * 1.2
-    layer.text.split("\n").forEach((line, index) => {
-      ctx.fillText(line, layer.x, layer.y + index * lineHeight)
-    })
-  }
-  if (layer.type === "border") {
-    const radius = Math.max(
-      0,
-      Math.min(
-        settings?.editor.regionCornerRadius ?? 8,
-        layer.rect.width / 2,
-        layer.rect.height / 2,
-      ),
-    )
-    ctx.strokeStyle = layer.color
-    ctx.lineWidth = layer.thickness
-    ctx.beginPath()
-    ctx.roundRect(layer.rect.x, layer.rect.y, layer.rect.width, layer.rect.height, radius)
-    ctx.stroke()
-  }
-  if (layer.type === "arrow") {
-    ctx.strokeStyle = layer.color
-    ctx.fillStyle = layer.color
-    ctx.lineWidth = layer.thickness
-    ctx.lineCap = "round"
-    ctx.lineJoin = "round"
-    ctx.beginPath()
-    ctx.moveTo(layer.start.x, layer.start.y)
-    ctx.quadraticCurveTo(layer.bowX, layer.bowY, layer.end.x, layer.end.y)
-    ctx.stroke()
-    const angle = Math.atan2(layer.end.y - layer.start.y, layer.end.x - layer.start.x)
-    const head = Math.max(14, layer.thickness * 4)
-    ctx.beginPath()
-    ctx.moveTo(layer.end.x, layer.end.y)
-    ctx.lineTo(layer.end.x - head * Math.cos(angle - 0.4), layer.end.y - head * Math.sin(angle - 0.4))
-    ctx.lineTo(layer.end.x - head * Math.cos(angle + 0.4), layer.end.y - head * Math.sin(angle + 0.4))
-    ctx.closePath()
-    ctx.fill()
-  }
-  if (layer.type === "magnifier") {
-    const { source, loupe } = layer
-    const circle = (settings?.editor.magnifierShape ?? "Circle") !== "Square"
-    const radius = Math.min(loupe.width, loupe.height) / 2
-    const centerX = loupe.x + loupe.width / 2
-    const centerY = loupe.y + loupe.height / 2
-    const loupePath = () => {
-      ctx.beginPath()
-      if (circle) {
-        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2)
-      } else {
-        ctx.roundRect(loupe.x, loupe.y, loupe.width, loupe.height, 12)
-      }
-    }
-    ctx.save()
-    loupePath()
-    ctx.clip()
-    ctx.drawImage(
-      image,
-      source.x,
-      source.y,
-      source.width,
-      source.height,
-      loupe.x,
-      loupe.y,
-      loupe.width,
-      loupe.height,
-    )
-    ctx.restore()
-    ctx.strokeStyle = settings?.editor.primaryColorHex ?? "#FF0066"
-    ctx.lineWidth = 3
-    loupePath()
-    ctx.stroke()
-    ctx.lineWidth = 2
-    ctx.strokeRect(source.x, source.y, source.width, source.height)
-  }
-  ctx.restore()
-}
-
-function paintSelection(ctx: CanvasRenderingContext2D, layer: Layer) {
-  const bounds = boundsOf(layer)
-  const width = Math.max(bounds.width, 1)
-  const height = Math.max(bounds.height, 1)
-  const x = bounds.x - SELECTION_OFFSET
-  const y = bounds.y - SELECTION_OFFSET
-  ctx.save()
-  ctx.strokeStyle = "rgba(0, 0, 0, 0.55)"
-  ctx.lineWidth = 3
-  ctx.strokeRect(x, y, width + SELECTION_OFFSET * 2, height + SELECTION_OFFSET * 2)
-  ctx.strokeStyle = "#ffffff"
-  ctx.lineWidth = 1.5
-  ctx.setLineDash([5, 3])
-  ctx.strokeRect(x, y, width + SELECTION_OFFSET * 2, height + SELECTION_OFFSET * 2)
-  ctx.restore()
-}
-
-function layerIcon(type: Layer["type"]) {
-  switch (type) {
-    case "text":
-      return <TypeIcon className="size-4 shrink-0" />
-    case "border":
-      return <SquareIcon className="size-4 shrink-0" />
-    case "blur":
-      return <WandSparklesIcon className="size-4 shrink-0" />
-    case "highlight":
-      return <HighlighterIcon className="size-4 shrink-0" />
-    case "arrow":
-      return <ArrowUpRightIcon className="size-4 shrink-0" />
-    case "magnifier":
-      return <ZoomInIcon className="size-4 shrink-0" />
-    default: {
-      const exhaustive: never = type
-      return exhaustive
-    }
-  }
-}
-
-function layerLabel(layer: Layer) {
-  switch (layer.type) {
-    case "text": {
-      const preview = layer.text.length > 16 ? `${layer.text.slice(0, 16)}…` : layer.text
-      return `Text: "${preview}"`
-    }
-    case "border":
-      return "Border"
-    case "blur":
-      return "Blur"
-    case "highlight":
-      return "Highlight"
-    case "arrow":
-      return "Arrow"
-    case "magnifier":
-      return "Magnifier"
-    default: {
-      const exhaustive: never = layer
-      return exhaustive
-    }
-  }
-}
-
-function boundsOf(layer: Layer): Rect {
-  switch (layer.type) {
-    case "text":
-      return { x: layer.x, y: layer.y, width: layer.width, height: layer.height }
-    case "border":
-    case "blur":
-    case "highlight":
-      return layer.rect
-    case "arrow":
-      return {
-        x: Math.min(layer.start.x, layer.end.x),
-        y: Math.min(layer.start.y, layer.end.y),
-        width: Math.abs(layer.end.x - layer.start.x),
-        height: Math.abs(layer.end.y - layer.start.y),
-      }
-    case "magnifier":
-      return layer.loupe
-    default: {
-      const exhaustive: never = layer
-      return exhaustive
-    }
-  }
-}
-
-function shiftRect(rect: Rect, dx: number, dy: number): Rect {
-  return { ...rect, x: rect.x + dx, y: rect.y + dy }
-}
-
-function translateLayer(layer: Layer, dx: number, dy: number): Layer {
-  switch (layer.type) {
-    case "text":
-      return { ...layer, x: layer.x + dx, y: layer.y + dy }
-    case "border":
-    case "blur":
-    case "highlight":
-      return { ...layer, rect: shiftRect(layer.rect, dx, dy) }
-    case "arrow":
-      return {
-        ...layer,
-        start: shiftRect(layer.start, dx, dy),
-        end: shiftRect(layer.end, dx, dy),
-        bowX: layer.bowX + dx,
-        bowY: layer.bowY + dy,
-      }
-    case "magnifier":
-      return {
-        ...layer,
-        source: shiftRect(layer.source, dx, dy),
-        loupe: shiftRect(layer.loupe, dx, dy),
-      }
-    default: {
-      const exhaustive: never = layer
-      return exhaustive
-    }
-  }
-}
-
-function firstSliderValue(value: number | readonly number[], fallback: number) {
-  if (typeof value === "number") {
-    return value
-  }
-  return value[0] ?? fallback
-}
-
-function suffixFor(crop: Rect | null, scale: number) {
-  if (crop && scale < 100) {
-    return "_crop_resized"
-  }
-  if (crop) {
-    return "_crop"
-  }
-  if (scale < 100) {
-    return "_resized"
-  }
-  return "_edited"
-}
-
-function InlineTextEditor({
-  layer,
-  scale,
-  canvasWidth,
-  canvasHeight,
-  onCommit,
-  onCancel,
-}: {
-  layer: Extract<Layer, { type: "text" }>
-  scale: number
-  canvasWidth: number
-  canvasHeight: number
-  onCommit: (text: string) => void
-  onCancel: () => void
-}) {
-  const ref = useRef<HTMLTextAreaElement>(null)
-  const cancelled = useRef(false)
-
-  useEffect(() => {
-    const textarea = ref.current
-    if (!textarea) {
-      return
-    }
-    textarea.focus()
-    textarea.select()
-  }, [])
-
-  return (
-    <textarea
-      ref={ref}
-      defaultValue={layer.text}
-      spellCheck={false}
-      className="absolute z-10 resize-none overflow-hidden rounded border border-ring bg-background px-1 py-0.5 shadow-sm outline-none"
-      style={{
-        left: layer.x * scale,
-        top: layer.y * scale,
-        width: Math.max(120, Math.min(layer.width * scale, canvasWidth - layer.x * scale)),
-        height: Math.max(32, Math.min(layer.height * scale, canvasHeight - layer.y * scale)),
-        fontSize: layer.size * scale,
-        lineHeight: 1.2,
-        fontWeight: layer.bold ? 700 : 400,
-        fontFamily: '"Geist Variable", sans-serif',
-        color: layer.color,
-      }}
-      onBlur={(event) => {
-        if (!cancelled.current) {
-          onCommit(event.target.value)
-        }
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault()
-          cancelled.current = true
-          onCancel()
-        } else if (event.key === "Enter" && !event.shiftKey) {
-          event.preventDefault()
-          event.currentTarget.blur()
-        }
-      }}
-    />
   )
 }
 
