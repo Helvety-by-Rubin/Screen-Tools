@@ -16,7 +16,10 @@ pub fn write_png_unique(folder: &Path, png: &[u8]) -> AppResult<PathBuf> {
     }
     let temp = path.with_extension("png.tmp");
     std::fs::write(&temp, png)?;
-    std::fs::rename(&temp, &path)?;
+    if let Err(error) = std::fs::rename(&temp, &path) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error.into());
+    }
     Ok(path)
 }
 
@@ -30,6 +33,9 @@ pub fn write_named_png(folder: &Path, stem: &str, png: &[u8]) -> AppResult<PathB
     }
     let temp = path.with_extension("png.tmp");
     std::fs::write(&temp, png)?;
-    std::fs::rename(&temp, &path)?;
+    if let Err(error) = std::fs::rename(&temp, &path) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error.into());
+    }
     Ok(path)
 }

@@ -6,7 +6,7 @@ use crate::error::AppResult;
 use crate::gallery::{self, GalleryItem};
 use crate::hotkeys::{HotkeyService, HotkeySessionKind};
 use crate::overlay::{self, ActiveOverlay};
-use crate::settings::{AppSettings, SettingsStore, effective_save_folder};
+use crate::settings::{AppSettings, SettingsStore, resolve_save_folder, verify_writable_dir};
 use crate::tray;
 
 #[tauri::command]
@@ -21,9 +21,13 @@ pub fn save_settings(
     hotkeys: State<HotkeyService>,
     settings: AppSettings,
 ) -> AppResult<AppSettings> {
+    let previous_folder = store.get().save_folder_path;
     let saved = store.replace(settings)?;
     hotkeys.reload(&saved);
     crate::autostart::sync(&app, &saved);
+    if saved.save_folder_path != previous_folder {
+        gallery::emit_changed(&app);
+    }
     Ok(saved)
 }
 
@@ -33,29 +37,53 @@ pub fn reset_settings(
     store: State<SettingsStore>,
     hotkeys: State<HotkeyService>,
 ) -> AppResult<AppSettings> {
+    let previous_folder = store.get().save_folder_path;
     let saved = store.reset()?;
     hotkeys.reload(&saved);
     crate::autostart::sync(&app, &saved);
+    if saved.save_folder_path != previous_folder {
+        gallery::emit_changed(&app);
+    }
     Ok(saved)
 }
 
-#[tauri::command]
-pub fn pick_save_folder(app: AppHandle) -> AppResult<Option<String>> {
+// Native folder pickers block until the user responds; running on the main
+// thread freezes the UI loop and can deadlock on macOS and Linux.
+#[tauri::command(async)]
+pub fn pick_save_folder(app: AppHandle, store: State<SettingsStore>) -> AppResult<Option<String>> {
     use tauri_plugin_dialog::DialogExt;
-    let folder = app.dialog().file().blocking_pick_folder();
-    Ok(folder.map(|path| path.to_string()))
+
+    let current = resolve_save_folder(&app, &store.get());
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Choose screenshot save folder");
+    if current.is_dir() {
+        dialog = dialog.set_directory(&current);
+    } else if let Some(parent) = current.parent().filter(|parent| parent.is_dir()) {
+        dialog = dialog.set_directory(parent);
+    }
+
+    let Some(picked) = dialog.blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|_| {
+        crate::error::AppError::msg("Selected location is not a local filesystem folder.")
+    })?;
+    verify_writable_dir(&path)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
-pub fn ensure_save_folder(store: State<SettingsStore>) -> AppResult<String> {
-    Ok(effective_save_folder(&store.get())?
+pub fn get_save_folder(app: AppHandle, store: State<SettingsStore>) -> String {
+    resolve_save_folder(&app, &store.get())
         .to_string_lossy()
-        .into_owned())
+        .into_owned()
 }
 
 #[tauri::command]
-pub fn list_captures(store: State<SettingsStore>) -> AppResult<Vec<GalleryItem>> {
-    gallery::list_captures(&store)
+pub fn list_captures(app: AppHandle, store: State<SettingsStore>) -> AppResult<Vec<GalleryItem>> {
+    gallery::list_captures(&app, &store)
 }
 
 #[tauri::command(async)]
@@ -146,12 +174,12 @@ pub fn commit_selection(app: AppHandle, commit: SelectionCommit) -> AppResult<Op
     capture::commit_selection(&app, commit)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn trigger_screenshot(app: AppHandle) -> AppResult<()> {
     capture::start_screenshot_session(app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn trigger_live_draw(app: AppHandle) -> AppResult<()> {
     crate::livedraw::start_live_draw_session(app)
 }

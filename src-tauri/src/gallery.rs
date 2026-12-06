@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::capture::{jpeg_bytes_public, jpeg_data_url_from_bytes};
 use crate::error::{AppError, AppResult};
-use crate::settings::{SettingsStore, effective_save_folder};
+use crate::settings::{SettingsStore, resolve_save_folder};
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -33,9 +33,12 @@ pub struct GalleryItem {
     pub modified_unix: i64,
 }
 
-pub fn list_captures(store: &SettingsStore) -> AppResult<Vec<GalleryItem>> {
-    let folder = effective_save_folder(&store.get())?;
+pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<GalleryItem>> {
+    let folder = resolve_save_folder(app, &store.get());
     let mut items = Vec::new();
+    if !folder.is_dir() {
+        return Ok(items);
+    }
     let now = Local::now();
     let read_dir = match std::fs::read_dir(&folder) {
         Ok(dir) => dir,

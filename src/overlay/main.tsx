@@ -13,9 +13,9 @@ import "@/index.css"
 
 function OverlayApp() {
   const [session, setSession] = useState<OverlayInit | null>(null)
-  const [cursor, setCursor] = useState({ x: 0, y: 0 })
-  const [drag, setDrag] = useState<{ start: Rect; current: Rect } | null>(null)
   const [status, setStatus] = useState("Ready")
+  const cursorRef = useRef({ x: 0, y: 0 })
+  const dragRef = useRef<{ start: Rect; current: Rect } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageRef = useRef<HTMLImageElement | null>(null)
   const startedAt = useRef(performance.now())
@@ -69,11 +69,13 @@ function OverlayApp() {
   }, [session])
 
   useEffect(() => {
+    if (!session) {
+      return
+    }
     let frame = 0
     const tick = () => {
       const canvas = canvasRef.current
-      const sessionData = session
-      if (canvas && sessionData) {
+      if (canvas) {
         const ctx = canvas.getContext("2d")
         if (ctx) {
           const width = canvas.width
@@ -82,10 +84,12 @@ function OverlayApp() {
           if (imageRef.current) {
             ctx.drawImage(imageRef.current, 0, 0, width, height)
           }
-          const scaleX = width / sessionData.monitor.width
-          const scaleY = height / sessionData.monitor.height
+          const scaleX = width / session.monitor.width
+          const scaleY = height / session.monitor.height
           const elapsed = performance.now() - startedAt.current
-          const snap = hitSnap(sessionData.monitor.snapTargets, Math.round(cursor.x), Math.round(cursor.y))
+          const cursor = cursorRef.current
+          const drag = dragRef.current
+          const snap = hitSnap(session.monitor.snapTargets, Math.round(cursor.x), Math.round(cursor.y))
           const selection = drag
             ? normalize(drag.start, drag.current)
             : snap
@@ -98,9 +102,9 @@ function OverlayApp() {
               }
             : null
           dimOutside(ctx, width, height, cssRect)
-          drawCrosshair(ctx, cursor.x, cursor.y, width, height, elapsed)
+          drawCrosshair(ctx, cursor.x, cursor.y, width, height, elapsed, session.intensity)
           if (cssRect && cssRect.width > 2 && cssRect.height > 2) {
-            drawSnapRect(ctx, cssRect, elapsed, sessionData.intensity)
+            drawSnapRect(ctx, cssRect, elapsed, session.intensity)
           }
         }
       }
@@ -108,7 +112,7 @@ function OverlayApp() {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [cursor, drag, session])
+  }, [session])
 
   if (!session) {
     return <div className="flex size-full items-center justify-center bg-black text-white">Capturing…</div>
@@ -157,23 +161,24 @@ function OverlayApp() {
         className="size-full"
         onPointerMove={(event) => {
           const point = toImagePoint(event)
-          setCursor({ x: point.x, y: point.y })
-          if (drag) {
-            setDrag({
-              start: drag.start,
+          cursorRef.current = { x: point.x, y: point.y }
+          if (dragRef.current) {
+            dragRef.current = {
+              start: dragRef.current.start,
               current: { x: point.imageX, y: point.imageY, width: 0, height: 0 },
-            })
+            }
           }
         }}
         onPointerDown={(event) => {
           const point = toImagePoint(event)
-          setDrag({
+          dragRef.current = {
             start: { x: point.imageX, y: point.imageY, width: 0, height: 0 },
             current: { x: point.imageX, y: point.imageY, width: 0, height: 0 },
-          })
+          }
         }}
         onPointerUp={(event) => {
           const point = toImagePoint(event)
+          const drag = dragRef.current
           const dragged = drag
             ? normalize(drag.start, { x: point.imageX, y: point.imageY, width: 0, height: 0 })
             : null
@@ -187,7 +192,7 @@ function OverlayApp() {
           }
           const rect = usedDrag ? dragged : snap ?? fallback
           const mode = event.button === 2 ? "rightCommitContinue" : "leftCommitExit"
-          setDrag(null)
+          dragRef.current = null
           commit(mode, rect)
         }}
         onContextMenu={(event) => event.preventDefault()}

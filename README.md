@@ -15,7 +15,7 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 - **Editor:** Select, Text, Arrow, Border, Highlight, Blur, Magnifier, Crop, Resize, and Color sampler; zoom, draggable layers, in-place text editing, undo/redo, and flattened PNG export.
 - **Window layout:** the app and editor open at 75% of the monitor, centered, and remember their size and position.
 - **Tray and startup:** close to tray, current-user autostart (no administrator rights), single instance.
-- **Portable mode:** if a `portable` file sits next to the executable, settings, logs, and cache go to `./data`.
+- **Portable mode:** if a `portable` file sits next to the executable, settings, logs, cache, and default captures go to `./data`.
 
 ## Install without admin
 

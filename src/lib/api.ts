@@ -22,8 +22,8 @@ export function pickSaveFolder() {
   return invoke<string | null>("pick_save_folder")
 }
 
-export function ensureSaveFolder() {
-  return invoke<string>("ensure_save_folder")
+export function getSaveFolder() {
+  return invoke<string>("get_save_folder")
 }
 
 export function listCaptures() {

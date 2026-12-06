@@ -47,7 +47,7 @@ pub fn run() {
             commands::save_settings,
             commands::reset_settings,
             commands::pick_save_folder,
-            commands::ensure_save_folder,
+            commands::get_save_folder,
             commands::list_captures,
             commands::capture_thumbnail,
             commands::delete_capture,

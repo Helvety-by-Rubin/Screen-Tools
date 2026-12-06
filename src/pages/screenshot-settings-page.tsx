@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { ensureSaveFolder, pickSaveFolder } from "@/lib/api"
+import { getSaveFolder, pickSaveFolder } from "@/lib/api"
 import type { AppSettings, ScreenshotQualityMode } from "@/lib/types"
 import { useEffect, useState } from "react"
 
@@ -39,7 +39,7 @@ export function ScreenshotSettingsPage({ settings, onChange }: Props) {
   const [folder, setFolder] = useState(settings.saveFolderPath ?? "")
 
   useEffect(() => {
-    void ensureSaveFolder()
+    void getSaveFolder()
       .then(setFolder)
       .catch(() => setFolder(settings.saveFolderPath ?? ""))
   }, [settings.saveFolderPath])
@@ -49,13 +49,28 @@ export function ScreenshotSettingsPage({ settings, onChange }: Props) {
   }
 
   async function chooseFolder() {
-    const picked = await pickSaveFolder()
-    if (!picked) {
-      return
+    try {
+      const picked = await pickSaveFolder()
+      if (!picked) {
+        return
+      }
+      await patch({ saveFolderPath: picked })
+      setFolder(picked)
+      toast.success("Save folder updated")
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : String(error))
     }
-    await patch({ saveFolderPath: picked })
-    setFolder(picked)
-    toast.success("Save folder updated")
+  }
+
+  async function resetFolder() {
+    try {
+      await patch({ saveFolderPath: null })
+      const resolved = await getSaveFolder()
+      setFolder(resolved)
+      toast.success("Save folder reset to default")
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    }
   }
 
   return (
@@ -91,6 +106,11 @@ export function ScreenshotSettingsPage({ settings, onChange }: Props) {
                 <Button variant="outline" onClick={() => void chooseFolder()}>
                   Browse
                 </Button>
+                {settings.saveFolderPath ? (
+                  <Button variant="ghost" onClick={() => void resetFolder()}>
+                    Reset
+                  </Button>
+                ) : null}
               </div>
             </Field>
             <HotkeyField
