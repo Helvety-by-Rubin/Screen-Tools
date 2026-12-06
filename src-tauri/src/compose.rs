@@ -154,8 +154,8 @@ fn apply_highlight(
 ) -> RgbaImage {
     let mut darkened = source.clone();
     for pixel in darkened.pixels_mut() {
-        for channel in 0..3 {
-            pixel.0[channel] = (pixel.0[channel] as f32 * (1.0 - dim)).round() as u8;
+        for channel in pixel.0.iter_mut().take(3) {
+            *channel = (*channel as f32 * (1.0 - dim)).round() as u8;
         }
     }
     mix_with_mask(source, &darkened, regions, invert)
