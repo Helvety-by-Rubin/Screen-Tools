@@ -1,12 +1,15 @@
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Local};
 use image::imageops::FilterType;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::capture::jpeg_data_url_public;
+use crate::capture::{jpeg_bytes_public, jpeg_data_url_from_bytes};
 use crate::error::{AppError, AppResult};
 use crate::settings::{SettingsStore, effective_save_folder};
 
@@ -66,7 +69,16 @@ pub fn list_captures(store: &SettingsStore) -> AppResult<Vec<GalleryItem>> {
     Ok(items)
 }
 
-pub fn thumbnail_data_url(path: &str) -> AppResult<String> {
+pub fn thumbnail_data_url(path: &str, cache_dir: &Path) -> AppResult<String> {
+    let source = Path::new(path);
+    let cache_file = thumbnail_cache_file(cache_dir, source);
+    let cached = cache_file
+        .as_ref()
+        .and_then(|cache_file| std::fs::read(cache_file).ok());
+    if let Some(bytes) = cached {
+        return Ok(jpeg_data_url_from_bytes(&bytes));
+    }
+
     let image = image::open(path)?.to_rgba8();
     let (width, height) = image.dimensions();
     let max_width = 520u32;
@@ -76,7 +88,39 @@ pub fn thumbnail_data_url(path: &str) -> AppResult<String> {
     } else {
         image
     };
-    jpeg_data_url_public(&resized, 70)
+    let bytes = jpeg_bytes_public(&resized, 70)?;
+
+    let parent = cache_file
+        .as_ref()
+        .and_then(|cache_file| cache_file.parent());
+    if let (Some(cache_file), Some(parent)) = (&cache_file, parent) {
+        let _ = std::fs::create_dir_all(parent);
+        let tmp = cache_file.with_extension(format!(
+            "tmp{}",
+            CACHE_WRITE_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        if std::fs::write(&tmp, &bytes).is_ok() && std::fs::rename(&tmp, cache_file).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+
+    Ok(jpeg_data_url_from_bytes(&bytes))
+}
+
+static CACHE_WRITE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn thumbnail_cache_file(cache_dir: &Path, source: &Path) -> Option<PathBuf> {
+    let metadata = std::fs::metadata(source).ok()?;
+    let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    let mut hasher = DefaultHasher::new();
+    source.to_string_lossy().hash(&mut hasher);
+    modified.as_nanos().hash(&mut hasher);
+    metadata.len().hash(&mut hasher);
+    Some(
+        cache_dir
+            .join("thumbs")
+            .join(format!("{:016x}.jpg", hasher.finish())),
+    )
 }
 
 pub fn delete_capture(path: &str) -> AppResult<()> {

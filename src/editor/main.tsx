@@ -101,6 +101,9 @@ function EditorApp() {
     }
   }, [layers, settings])
 
+  const hasRustEffects =
+    effects.blurRegions.length > 0 || effects.highlightRegions.length > 0
+
   useEffect(() => {
     document.documentElement.classList.add("dark")
     void getSettings().then(setSettings)
@@ -117,21 +120,25 @@ function EditorApp() {
     if (!path) {
       return
     }
+    if (!hasRustEffects) {
+      setComposedUrl(null)
+      return
+    }
     const handle = window.setTimeout(() => {
       void composeEffects(path, effects).then((result) => setComposedUrl(result.previewDataUrl))
     }, 120)
     return () => window.clearTimeout(handle)
-  }, [effects, path])
+  }, [effects, hasRustEffects, path])
 
   useEffect(() => {
-    if (!path) {
+    if (!path || tool !== "resize") {
       return
     }
     const handle = window.setTimeout(() => {
       void estimateExport(path, effects, crop, scale).then(setEncodedBytes)
     }, 280)
     return () => window.clearTimeout(handle)
-  }, [crop, effects, path, scale])
+  }, [crop, effects, path, scale, tool])
 
   useEffect(() => {
     const image = new Image()

@@ -1,6 +1,9 @@
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+use std::time::SystemTime;
 
 use image::{Rgba, RgbaImage};
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::capture::{encode_png_public, jpeg_data_url_public};
@@ -38,7 +41,7 @@ pub struct ComposeResult {
 }
 
 pub fn compose_file(path: &str, effects: &ComposeEffects) -> AppResult<ComposeResult> {
-    let source = image::open(path)?.to_rgba8();
+    let source = source_image(path)?;
     let composed = apply_effects(&source, effects);
     Ok(ComposeResult {
         preview_data_url: jpeg_data_url_public(&composed, 85)?,
@@ -53,7 +56,7 @@ pub fn export_composed_png(
     crop: Option<Rect>,
     scale_percent: u32,
 ) -> AppResult<Vec<u8>> {
-    let source = image::open(path)?.to_rgba8();
+    let source = source_image(path)?;
     let mut composed = apply_effects(&source, effects);
     if let Some(crop) = crop {
         let clamped = crop.clamp_to(&Rect {
@@ -94,7 +97,7 @@ pub fn write_editor_export(source_path: &str, png: &[u8], suffix: &str) -> AppRe
 }
 
 pub fn load_image_preview(path: &str) -> AppResult<ComposeResult> {
-    let image = image::open(path)?.to_rgba8();
+    let image = source_image(path)?;
     Ok(ComposeResult {
         preview_data_url: jpeg_data_url_public(&image, 90)?,
         width: image.width(),
@@ -224,11 +227,44 @@ fn rounded_rect_sdf(x: f32, y: f32, rect: &Rect, radius: f32) -> f32 {
 }
 
 pub fn sample_color(path: &str, effects: &ComposeEffects, x: u32, y: u32) -> AppResult<String> {
-    let composed = apply_effects(&image::open(path)?.to_rgba8(), effects);
+    let source = source_image(path)?;
+    let composed = apply_effects(&source, effects);
     let x = x.min(composed.width().saturating_sub(1));
     let y = y.min(composed.height().saturating_sub(1));
     let pixel = composed.get_pixel(x, y).0;
     Ok(format!("#{:02X}{:02X}{:02X}", pixel[0], pixel[1], pixel[2]))
+}
+
+struct CachedSource {
+    path: PathBuf,
+    modified: Option<SystemTime>,
+    image: Arc<RgbaImage>,
+}
+
+static SOURCE_CACHE: OnceLock<Mutex<Option<CachedSource>>> = OnceLock::new();
+
+fn source_image(path: &str) -> AppResult<Arc<RgbaImage>> {
+    let file = PathBuf::from(path);
+    let modified = std::fs::metadata(&file)
+        .and_then(|metadata| metadata.modified())
+        .ok();
+    let cache = SOURCE_CACHE.get_or_init(|| Mutex::new(None));
+    {
+        let cached = cache.lock();
+        if let Some(entry) = cached
+            .as_ref()
+            .filter(|entry| entry.path == file && entry.modified == modified)
+        {
+            return Ok(Arc::clone(&entry.image));
+        }
+    }
+    let image = Arc::new(image::open(path)?.to_rgba8());
+    *cache.lock() = Some(CachedSource {
+        path: file,
+        modified,
+        image: Arc::clone(&image),
+    });
+    Ok(image)
 }
 
 pub fn png_from_data_url(data_url: &str) -> AppResult<Vec<u8>> {

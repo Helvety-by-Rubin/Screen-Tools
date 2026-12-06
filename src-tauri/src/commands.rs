@@ -59,19 +59,24 @@ pub fn list_captures(store: State<SettingsStore>) -> AppResult<Vec<GalleryItem>>
     gallery::list_captures(&store)
 }
 
-#[tauri::command]
-pub fn capture_thumbnail(path: String) -> AppResult<String> {
-    gallery::thumbnail_data_url(&path)
+#[tauri::command(async)]
+pub fn capture_thumbnail(app: AppHandle, path: String) -> AppResult<String> {
+    let cache_dir = app
+        .state::<std::sync::Mutex<crate::paths::AppPaths>>()
+        .lock()
+        .map(|paths| paths.cache_dir.clone())
+        .map_err(|_| crate::error::AppError::msg("App paths are unavailable."))?;
+    gallery::thumbnail_data_url(&path, &cache_dir)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_capture(app: AppHandle, path: String) -> AppResult<()> {
     gallery::delete_capture(&path)?;
     gallery::emit_changed(&app);
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn copy_image_file(path: String) -> AppResult<()> {
     crate::clipboard::copy_png_file(&path)
 }
@@ -154,22 +159,22 @@ pub fn end_live_draw(app: AppHandle) {
     crate::livedraw::end_live_draw(&app);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn load_editor_image(path: String) -> AppResult<compose::ComposeResult> {
     compose::load_image_preview(&path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn compose_effects(path: String, effects: ComposeEffects) -> AppResult<compose::ComposeResult> {
     compose::compose_file(&path, &effects)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sample_color(path: String, effects: ComposeEffects, x: u32, y: u32) -> AppResult<String> {
     compose::sample_color(&path, &effects, x, y)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn estimate_export(
     path: String,
     effects: ComposeEffects,
@@ -179,7 +184,7 @@ pub fn estimate_export(
     compose::estimate_resized_png(&path, &effects, crop, scale_percent)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_editor_export(
     app: AppHandle,
     path: String,
