@@ -74,8 +74,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libpipewire-0.3-dev libgbm-dev libdrm-dev libegl1-mesa-dev libwayland-dev
-          sudo apt-get install -y dpkg-dev libgtk-3-bin libglib2.0-bin libgdk-pixbuf-2.0-bin libgirepository1.0-dev desktop-file-utils
-          sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2
+          for pkg in dpkg-dev libgtk-3-bin libglib2.0-bin libgdk-pixbuf-2.0-bin libgdk-pixbuf2.0-bin libgdk-pixbuf-2.0-dev libgdk-pixbuf2.0-dev libgirepository1.0-dev libgirepository-2.0-dev desktop-file-utils libfuse2t64 libfuse2; do
+            sudo apt-get install -y "$pkg" || true
+          done
       - run: npm ci
       - run: npm run tauri -- build --bundles appimage --verbose
       - uses: softprops/action-gh-release@v2
