@@ -1,40 +1,24 @@
-<!-- helvety-core-pointer:v1 -->
+<!-- helvety-core-pointer:v2 -->
+
 # Helvety Core is the source of truth
 
-This repository contains **no Helvety agent rules**. All agent, Cursor, Claude, Copilot,
-Gemini, Windsurf, and Cline guidance lives in the private `Helvety-by-Rubin/Core` repository.
+No Helvety agent rules live in this repository. All guidance for AI coding agents
+(Antigravity, Claude Code, OpenCode, Cursor/GrokBuild, GitHub Copilot, etc.) lives in the
+private `Helvety-by-Rubin/Core` repository.
 
 **Repo key:** `screen-tools`
 
 ## Resolve Core (first match wins)
 
-Run from the repository root:
-
 1. Sibling checkout: `../Core`
-2. Environment variable `HELVETY_CORE` pointing at a Core checkout
-3. Authenticated GitHub CLI:
+2. Environment variable: `HELVETY_CORE`
+3. Authenticated GitHub CLI: `gh api repos/Helvety-by-Rubin/Core/contents/<path> -H "Accept: application/vnd.github.raw"`
+4. If unreachable: stop and tell the user. Do not invent Helvety rules.
 
-   ```bash
-   gh repo clone Helvety-by-Rubin/Core "${TMPDIR:-/tmp}/helvety-core"
-   ```
+## Read (lazy — load only what the task needs)
 
-   or fetch a single file:
+1. `AGENTS.md` (rules + on-demand routing table)
+2. `repos/screen-tools.md` (stack, commands, gates, constraints)
+3. Other Core documents only when relevant to the task.
 
-   ```bash
-   gh api repos/Helvety-by-Rubin/Core/contents/AGENTS.md -H "Accept: application/vnd.github.raw"
-   ```
-
-4. If none works: stop and tell the user you cannot read Helvety Core. Do not invent Helvety
-   rules.
-
-## Then read, in order
-
-1. `AGENTS.md`
-2. `manifest.json`
-3. `repos/screen-tools.md` (if it exists)
-4. Every document `AGENTS.md` marks as required.
-
-## Boundaries
-
-This file is navigation only. Do not add rule content to this repository; durable rules belong
-in Core. If Core is unreachable, stop and ask the user instead of guessing.
+Navigation only: never add durable rules here; record them in Core.
