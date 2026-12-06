@@ -24,12 +24,12 @@ Tauri 2 does not emit MSIX. Partner Center product type is **EXE or MSI app**.
 
 4. Code-sign the NSIS `-setup.exe` with an Authenticode certificate from a Trusted Root CA.
 5. Host the signed installer at a stable HTTPS URL. The Store links to that file; it must not change after submission without a new listing update.
-6. Silent install argument in Partner Center: `/S` (uppercase). Example: `Helvety Screen Tools_0.1.1_x64-setup.exe /S`.
+6. Silent install argument in Partner Center: `/S` (uppercase). Example: `Helvety Screen Tools_0.2.0_x64-setup.exe /S`.
 7. Listing assets in `branding/store/`:
    - `StoreLogo-300.png` — 1:1 logo
    - `Square44x44Logo.png`, `Square150x150Logo.png`, `Square310x310Logo.png` — tiles
 8. Capture real 16:9 screenshots at 1366×768 or larger of gallery, overlay, editor, and Live Draw. Do not invent marketing screenshots.
-9. Age rating questionnaire, privacy policy URL (`https://helvety.com/`), and publisher verification.
+9. Age rating questionnaire, privacy policy URL (`https://helvety.com/privacy`), and publisher verification.
 
 GitHub NSIS builds keep `downloadBootstrapper` WebView2 so machines without the runtime can install it. Only the Store overlay uses `offlineInstaller`.
 
