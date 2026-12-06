@@ -11,6 +11,11 @@ pub const MOD_SHIFT: u32 = 0x0004;
 pub const VK_S: u32 = 0x53;
 pub const VK_D: u32 = 0x44;
 
+/// Helvety fuchsia, used for annotation strokes at full opacity.
+const DEFAULT_PRIMARY_COLOR: &str = "#FF0066";
+/// Translucent yellow default used before 0.1.1; migrated on load.
+const LEGACY_PRIMARY_COLOR: &str = "#FFD81B60";
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum ScreenshotBorderIntensity {
@@ -122,7 +127,7 @@ pub struct EditorUiSettings {
 impl Default for EditorUiSettings {
     fn default() -> Self {
         Self {
-            primary_color_hex: "#FFD81B60".to_string(),
+            primary_color_hex: DEFAULT_PRIMARY_COLOR.to_string(),
             primary_thickness: 4,
             text_font: "Geist Variable".to_string(),
             text_size: 38,
@@ -204,18 +209,34 @@ pub struct SettingsStore {
 impl SettingsStore {
     pub fn load(paths: &AppPaths) -> AppResult<Self> {
         let path = paths.settings_file();
-        let settings = if path.exists() {
+        let (settings, migrated) = if path.exists() {
             let raw = std::fs::read_to_string(&path)?;
-            serde_json::from_str(&raw).unwrap_or_else(|error| {
-                log::warn!("Settings JSON could not be parsed ({error}); using defaults.");
-                AppSettings::default()
-            })
+            match serde_json::from_str::<AppSettings>(&raw) {
+                Ok(mut settings) => {
+                    let migrated = migrate_settings(&mut settings);
+                    (settings, migrated)
+                }
+                Err(error) => {
+                    log::warn!("Settings JSON could not be parsed ({error}); using defaults.");
+                    (AppSettings::default(), false)
+                }
+            }
         } else {
             let defaults = AppSettings::default();
             let json = serde_json::to_string_pretty(&defaults)?;
             std::fs::write(&path, json)?;
-            defaults
+            (defaults, false)
         };
+        if migrated {
+            match serde_json::to_string_pretty(&settings) {
+                Ok(json) => {
+                    if let Err(error) = std::fs::write(&path, json) {
+                        log::warn!("Failed to persist migrated settings: {error}");
+                    }
+                }
+                Err(error) => log::warn!("Failed to serialize migrated settings: {error}"),
+            }
+        }
         Ok(Self {
             path,
             inner: RwLock::new(settings),
@@ -305,6 +326,18 @@ pub fn effective_save_folder(settings: &AppSettings) -> AppResult<PathBuf> {
             "Save folder is not writable ({error})."
         ))),
     }
+}
+
+fn migrate_settings(settings: &mut AppSettings) -> bool {
+    if settings
+        .editor
+        .primary_color_hex
+        .eq_ignore_ascii_case(LEGACY_PRIMARY_COLOR)
+    {
+        settings.editor.primary_color_hex = DEFAULT_PRIMARY_COLOR.to_string();
+        return true;
+    }
+    false
 }
 
 fn validate_settings(settings: &AppSettings) -> AppResult<()> {
