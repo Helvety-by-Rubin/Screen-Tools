@@ -11,6 +11,10 @@ use tauri::{
 use crate::error::AppResult;
 
 const DEFAULT_SIZE_RATIO: f64 = 0.75;
+const MAIN_MAX_INITIAL_WIDTH: f64 = 1280.0;
+const MAIN_MAX_INITIAL_HEIGHT: f64 = 820.0;
+const EDITOR_MAX_INITIAL_WIDTH: f64 = 1520.0;
+const EDITOR_MAX_INITIAL_HEIGHT: f64 = 940.0;
 const MIN_VISIBLE_OVERLAP: f64 = 48.0;
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(400);
 
@@ -93,13 +97,13 @@ impl WindowStateStore {
 }
 
 /// Geometry to use when opening a window: the saved one when it is still
-/// reachable, otherwise 75% of the monitor size, centered.
+/// reachable, otherwise 75% of the monitor size capped to a comfortable maximum, centered.
 pub fn geometry_for(app: &AppHandle, kind: WindowKind) -> Option<WindowGeometry> {
     let saved = app
         .try_state::<WindowStateStore>()
         .and_then(|store| store.saved(kind))
         .filter(|geometry| is_reachable(app, geometry));
-    saved.or_else(|| default_geometry(app))
+    saved.or_else(|| default_geometry(app, kind))
 }
 
 /// Applies the geometry to an already built window and starts persisting
@@ -163,16 +167,31 @@ fn schedule_save(app: AppHandle, kind: WindowKind, geometry: WindowGeometry) {
     });
 }
 
-fn default_geometry(app: &AppHandle) -> Option<WindowGeometry> {
+fn default_geometry(app: &AppHandle, kind: WindowKind) -> Option<WindowGeometry> {
     let (x, y, width, height) = monitor_rect(app)?;
-    let window_width = (width * DEFAULT_SIZE_RATIO).round().max(1.0);
-    let window_height = (height * DEFAULT_SIZE_RATIO).round().max(1.0);
+    let (window_width, window_height) = compute_initial_size(width, height, kind);
     Some(WindowGeometry {
         width: window_width,
         height: window_height,
         x: x + (width - window_width) / 2.0,
         y: y + (height - window_height) / 2.0,
     })
+}
+
+fn compute_initial_size(monitor_width: f64, monitor_height: f64, kind: WindowKind) -> (f64, f64) {
+    let (max_width, max_height) = match kind {
+        WindowKind::Main => (MAIN_MAX_INITIAL_WIDTH, MAIN_MAX_INITIAL_HEIGHT),
+        WindowKind::Editor => (EDITOR_MAX_INITIAL_WIDTH, EDITOR_MAX_INITIAL_HEIGHT),
+    };
+    let width = (monitor_width * DEFAULT_SIZE_RATIO)
+        .min(max_width)
+        .round()
+        .max(1.0);
+    let height = (monitor_height * DEFAULT_SIZE_RATIO)
+        .min(max_height)
+        .round()
+        .max(1.0);
+    (width, height)
 }
 
 fn monitor_rect(app: &AppHandle) -> Option<(f64, f64, f64, f64)> {
@@ -216,4 +235,33 @@ fn is_reachable(app: &AppHandle, geometry: &WindowGeometry) -> bool {
         let overlap_y = (geometry.y + geometry.height).min(y + height) - geometry.y.max(y);
         overlap_x >= MIN_VISIBLE_OVERLAP && overlap_y >= MIN_VISIBLE_OVERLAP
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initial_size_caps_large_monitors() {
+        assert_eq!(
+            compute_initial_size(3840.0, 2160.0, WindowKind::Main),
+            (1280.0, 820.0)
+        );
+        assert_eq!(
+            compute_initial_size(3840.0, 2160.0, WindowKind::Editor),
+            (1520.0, 940.0)
+        );
+    }
+
+    #[test]
+    fn initial_size_scales_down_on_small_monitors() {
+        assert_eq!(
+            compute_initial_size(1280.0, 720.0, WindowKind::Main),
+            (960.0, 540.0)
+        );
+        assert_eq!(
+            compute_initial_size(1280.0, 720.0, WindowKind::Editor),
+            (960.0, 540.0)
+        );
+    }
 }
