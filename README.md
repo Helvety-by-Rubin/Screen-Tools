@@ -12,7 +12,8 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 - **Overlay chrome:** hue-shifting gradient border, dashed chase, and pulse. Intensity: Subtle / Balanced / Bold.
 - **Live Draw:** global chord (default `Shift+D+D+D`) opens a transparent overlay on the live desktop. Modifier-driven rectangle, arrow, line, circle, ellipse, freehand, and sparkle hold.
 - **Gallery:** PNG captures grouped Today / Yesterday / Last week / Older. Left-click opens the editor, right-click copies, delete goes to the Recycle Bin on Windows.
-- **Editor:** Canvas, Text, Border, Blur, Highlight, Arrow, Magnifier, Crop, Resize, Color sampler, layer list, undo/redo. Saves a flattened PNG.
+- **Editor:** Select, Text, Arrow, Border, Highlight, Blur, Magnifier, Crop, Resize, and Color sampler; zoom, draggable layers, in-place text editing, undo/redo, and flattened PNG export.
+- **Window layout:** the app and editor open at 75% of the monitor, centered, and remember their size and position.
 - **Tray and startup:** close to tray, current-user autostart (no administrator rights), single instance.
 - **Portable mode:** if a `portable` file sits next to the executable, settings, logs, and cache go to `./data`.
 
