@@ -43,6 +43,10 @@ impl AppPaths {
         self.config_dir.join("settings.json")
     }
 
+    pub fn window_state_file(&self) -> PathBuf {
+        self.config_dir.join("window-state.json")
+    }
+
     pub fn log_file(&self) -> PathBuf {
         self.log_dir.join("app.log")
     }

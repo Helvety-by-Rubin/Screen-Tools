@@ -6,6 +6,7 @@ use crate::capture::MonitorOverlay;
 use crate::error::AppResult;
 use crate::hotkeys::HotkeySessionKind;
 use crate::settings::ScreenshotBorderIntensity;
+use crate::window_state::{self, WindowKind};
 
 pub struct ActiveOverlay {
     kind: Mutex<Option<HotkeySessionKind>>,
@@ -165,15 +166,22 @@ pub fn open_editor_window(app: &AppHandle, path: &str) -> AppResult<()> {
         return Ok(());
     }
     let encoded = urlencoding_lite(path);
-    WebviewWindowBuilder::new(
+    let mut builder = WebviewWindowBuilder::new(
         app,
         &label,
         WebviewUrl::App(format!("editor.html?path={encoded}").into()),
     )
     .title("Editor — Helvety Screen Tools")
-    .maximized(true)
-    .visible(true)
-    .build()?;
+    .visible(false);
+    if let Some(geometry) = window_state::geometry_for(app, WindowKind::Editor) {
+        builder = builder
+            .inner_size(geometry.width, geometry.height)
+            .position(geometry.x, geometry.y);
+    }
+    let window = builder.build()?;
+    let _ = window.show();
+    let _ = window.set_focus();
+    window_state::watch(&window, WindowKind::Editor);
     Ok(())
 }
 
