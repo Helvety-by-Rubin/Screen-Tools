@@ -530,6 +530,15 @@ function EditorApp() {
     [commitLayers],
   )
 
+  const clearAllAnnotations = useCallback(() => {
+    if (layersRef.current.length > 0) {
+      commitLayers([])
+    }
+    setSelectedId(null)
+    setEditingTextId(null)
+    setCrop(null)
+  }, [commitLayers])
+
   const commitText = useCallback(
     (id: string, text: string) => {
       setEditingTextId(null)
@@ -1508,6 +1517,7 @@ function EditorApp() {
           onMoveLayer={moveLayerOrder}
           onDuplicateLayer={duplicateLayer}
           onDeleteLayer={deleteLayer}
+          onClearAll={clearAllAnnotations}
           onStartEditText={(id) => {
             setSelectedId(id)
             setTool("canvas")
