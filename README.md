@@ -1,6 +1,6 @@
 # Helvety Screen Tools
 
-Cross-platform screenshot, Live Draw, and PNG editor. Freeze the desktop, snap a window or drag a region, annotate the capture, or draw over the live screen.
+Cross-platform screenshot capture, Live Draw overlay, and built-in PNG editor for Windows, macOS, and Linux. Freeze the desktop, snap a window or drag a region, annotate the capture, or draw over the live screen.
 
 This repository is the public rewrite of the Windows WinUI app. It targets **Windows, macOS, and Linux** with a Rust + [Tauri 2](https://v2.tauri.app/) backend and a React + [shadcn/ui](https://ui.shadcn.com/) frontend.
 
@@ -68,3 +68,13 @@ Those gaps are known. X11 is the supported Linux path today. Details: [docs/linu
 
 The historical WinUI implementation is not published in this repository. This Tauri app is the
 public distribution path.
+
+## Links
+
+- Product page: [helvety.com/store/products/helvety-screen-tools](https://helvety.com/store/products/helvety-screen-tools)
+- Releases: [GitHub Releases](https://github.com/Helvety-by-Rubin/Screen-Tools/releases)
+- Website: [helvety.com](https://helvety.com)
+- Legal: [Privacy Policy](https://helvety.com/privacy) · [Terms of Service](https://helvety.com/terms) · [Impressum](https://helvety.com/impressum)
+- Contact: [contact@helvety.com](mailto:contact@helvety.com)
+
+Engineered, Designed & Made in Switzerland. Copyright (C) 2026 Helvety by Rubin.
