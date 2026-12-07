@@ -19,6 +19,17 @@ import {
   ZoomInIcon,
 } from "lucide-react"
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -61,6 +72,7 @@ type InspectorPanelProps = {
   onMoveLayer: (id: string, delta: number) => void
   onDuplicateLayer: (id: string) => void
   onDeleteLayer: (id: string) => void
+  onClearAll: () => void
   onStartEditText: (id: string) => void
   onStraightenArrow: (id: string) => void
   imageWidth: number
@@ -110,6 +122,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
     onMoveLayer,
     onDuplicateLayer,
     onDeleteLayer,
+    onClearAll,
     onStartEditText,
     onStraightenArrow,
     imageWidth,
@@ -137,6 +150,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
 
   const [maxKbInput, setMaxKbInput] = useState("500")
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [showClearDialog, setShowClearDialog] = useState(false)
 
   // Determine which inspector context to display:
   // If Select tool is active and a layer is selected, show that layer's settings!
@@ -484,11 +498,51 @@ export function InspectorPanel(props: InspectorPanelProps) {
 
         {/* Layers Section */}
         <section className="flex min-h-0 flex-1 flex-col gap-2 p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-              Layers
-            </h2>
-            <span className="font-mono text-[11px] text-muted-foreground">{layers.length}</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                Layers
+              </h2>
+              <span className="font-mono text-[11px] text-muted-foreground">{layers.length}</span>
+            </div>
+            {layers.length > 0 || crop ? (
+              <AlertDialog open={showClearDialog} onOpenChange={setShowClearDialog}>
+                <AlertDialogTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive"
+                      title="Clear all annotations"
+                    />
+                  }
+                >
+                  <Trash2Icon className="size-3" data-icon="inline-start" />
+                  Clear
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Clear Annotations?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      This removes all layers and crop settings. The image stays loaded (you can
+                      undo layers with Ctrl+Z).
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction
+                      variant="destructive"
+                      onClick={() => {
+                        onClearAll()
+                        setShowClearDialog(false)
+                      }}
+                    >
+                      Clear Annotations
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            ) : null}
           </div>
 
           {layers.length === 0 ? (
@@ -632,6 +686,7 @@ function SliderRow({
   step = 1,
   value,
   disabled,
+  numericUnit,
   onChange,
 }: {
   label: string
@@ -641,13 +696,36 @@ function SliderRow({
   step?: number
   value: number
   disabled?: boolean
+  numericUnit?: string
   onChange: (value: number) => void
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between text-xs">
+      <div className="flex items-center justify-between gap-2 text-xs">
         <span className="font-medium text-muted-foreground">{label}</span>
-        <span className="font-mono text-[11px] tabular-nums">{valueText}</span>
+        {numericUnit ? (
+          <div className="flex items-center gap-1">
+            <Input
+              type="number"
+              min={min}
+              max={max}
+              step={step}
+              value={value}
+              disabled={disabled}
+              aria-label={`${label} value`}
+              onChange={(event) => {
+                const next = Number(event.target.value)
+                if (Number.isFinite(next)) {
+                  onChange(Math.min(max, Math.max(min, next)))
+                }
+              }}
+              className="h-6 w-14 px-1.5 text-right font-mono text-[11px] tabular-nums"
+            />
+            <span className="font-mono text-[10px] text-muted-foreground">{numericUnit}</span>
+          </div>
+        ) : (
+          <span className="font-mono text-[11px] tabular-nums">{valueText}</span>
+        )}
       </div>
       <Slider
         min={min}
@@ -736,6 +814,7 @@ function TextInspector({
       <SliderRow
         label="Font size"
         valueText={`${Math.round(size)} px`}
+        numericUnit="px"
         min={EDITOR_LIMITS.fontSizeMin}
         max={EDITOR_LIMITS.fontSizeMax}
         value={Math.round(size)}
@@ -812,6 +891,7 @@ function TextInspector({
           <SliderRow
             label="Outline width"
             valueText={`${borderThickness} px`}
+            numericUnit="px"
             min={EDITOR_LIMITS.outlineThicknessMin}
             max={EDITOR_LIMITS.outlineThicknessMax}
             value={borderThickness}
@@ -889,6 +969,7 @@ function ArrowInspector({
       <SliderRow
         label="Thickness"
         valueText={`${Math.round(thickness)} px`}
+        numericUnit="px"
         min={EDITOR_LIMITS.thicknessMin}
         max={EDITOR_LIMITS.thicknessMax}
         value={Math.round(thickness)}
@@ -929,6 +1010,7 @@ function ArrowInspector({
           <SliderRow
             label="Outline width"
             valueText={`${borderThickness} px`}
+            numericUnit="px"
             min={EDITOR_LIMITS.outlineThicknessMin}
             max={EDITOR_LIMITS.outlineThicknessMax}
             value={borderThickness}
@@ -972,6 +1054,7 @@ function BorderInspector({
       <SliderRow
         label="Thickness"
         valueText={`${Math.round(thickness)} px`}
+        numericUnit="px"
         min={EDITOR_LIMITS.thicknessMin}
         max={EDITOR_LIMITS.thicknessMax}
         value={Math.round(thickness)}
@@ -983,6 +1066,7 @@ function BorderInspector({
       <SliderRow
         label="Corner radius"
         valueText={`${Math.round(cornerRadius)} px`}
+        numericUnit="px"
         min={EDITOR_LIMITS.cornerRadiusMin}
         max={EDITOR_LIMITS.cornerRadiusMax}
         value={Math.round(cornerRadius)}
@@ -1023,6 +1107,7 @@ function BlurInspector({
       <SliderRow
         label="Blur radius"
         valueText={`${Math.round(radius)} px`}
+        numericUnit="px"
         min={EDITOR_LIMITS.blurRadiusMin}
         max={EDITOR_LIMITS.blurRadiusMax}
         value={Math.round(radius)}
@@ -1034,6 +1119,7 @@ function BlurInspector({
       <SliderRow
         label="Edge feather"
         valueText={`${Math.round(feather)} px`}
+        numericUnit="px"
         min={EDITOR_LIMITS.blurFeatherMin}
         max={EDITOR_LIMITS.blurFeatherMax}
         value={Math.round(feather)}
@@ -1045,6 +1131,7 @@ function BlurInspector({
       <SliderRow
         label="Corner radius"
         valueText={`${Math.round(cornerRadius)} px`}
+        numericUnit="px"
         min={EDITOR_LIMITS.cornerRadiusMin}
         max={EDITOR_LIMITS.cornerRadiusMax}
         value={Math.round(cornerRadius)}
@@ -1088,6 +1175,7 @@ function HighlightInspector({
       <SliderRow
         label="Corner radius"
         valueText={`${Math.round(cornerRadius)} px`}
+        numericUnit="px"
         min={EDITOR_LIMITS.cornerRadiusMin}
         max={EDITOR_LIMITS.cornerRadiusMax}
         value={Math.round(cornerRadius)}
@@ -1199,6 +1287,7 @@ function MagnifierInspector({
       <SliderRow
         label="Frame thickness"
         valueText={`${Math.round(thickness)} px`}
+        numericUnit="px"
         min={EDITOR_LIMITS.thicknessMin}
         max={EDITOR_LIMITS.thicknessMax}
         value={Math.round(thickness)}
