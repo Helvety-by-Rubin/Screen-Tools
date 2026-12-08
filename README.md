@@ -71,7 +71,7 @@ public distribution path.
 
 ## Links
 
-- Product page: [helvety.com/store/products/helvety-screen-tools](https://helvety.com/store/products/helvety-screen-tools)
+- Product page: [helvety.com/solutions/helvety-screen-tools](https://helvety.com/solutions/helvety-screen-tools)
 - Releases: [GitHub Releases](https://github.com/Helvety-by-Rubin/Screen-Tools/releases)
 - Website: [helvety.com](https://helvety.com)
 - Legal: [Privacy Policy](https://helvety.com/privacy) · [Terms of Service](https://helvety.com/terms) · [Impressum](https://helvety.com/impressum)
