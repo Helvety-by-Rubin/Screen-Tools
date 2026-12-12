@@ -24,7 +24,7 @@ Tauri 2 does not emit MSIX. Partner Center product type is **EXE or MSI app**.
 
 4. Code-sign the NSIS `-setup.exe` with an Authenticode certificate from a Trusted Root CA.
 5. Host the signed installer at a stable HTTPS URL. The Store links to that file; it must not change after submission without a new listing update.
-6. Silent install argument in Partner Center: `/S` (uppercase). Example: `Helvety Screen Tools_0.2.0_x64-setup.exe /S`.
+6. Silent install argument in Partner Center: `/S` (uppercase). Example: `Helvety Screen Tools_0.3.0_x64-setup.exe /S`.
 7. Listing assets in `branding/store/`:
    - `StoreLogo-300.png` — 1:1 logo
    - `Square44x44Logo.png`, `Square150x150Logo.png`, `Square310x310Logo.png` — tiles
