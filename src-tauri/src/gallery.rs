@@ -151,25 +151,32 @@ pub fn delete_capture(path: &str) -> AppResult<()> {
 #[cfg(windows)]
 fn trash_windows(path: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
-    use std::process::Command;
-    let wide: Vec<u16> = path
+    use windows::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
+        SHFileOperationW,
+    };
+    use windows::core::PCWSTR;
+
+    // The shell needs a normalized absolute path in a double-null-terminated list.
+    let from: Vec<u16> = std::path::absolute(path)?
         .as_os_str()
         .encode_wide()
-        .chain(std::iter::once(0))
+        .chain([0, 0])
         .collect();
-    let quoted = path.to_string_lossy().replace('\'', "''");
-    let status = Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-Command",
-            &format!("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('{quoted}', 'OnlyErrorDialogs', 'SendToRecycleBin')"),
-        ])
-        .status()?;
-    if status.success() {
-        let _ = wide;
+    let mut operation = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(from.as_ptr()),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT).0 as u16,
+        ..Default::default()
+    };
+    // SAFETY: `operation` and the `from` buffer it points to outlive this synchronous call.
+    let code = unsafe { SHFileOperationW(&mut operation) };
+    if code == 0 && !operation.fAnyOperationsAborted.as_bool() {
         Ok(())
     } else {
-        Err(std::io::Error::other("recycle bin delete failed"))
+        Err(std::io::Error::other(format!(
+            "recycle bin delete failed ({code:#x})"
+        )))
     }
 }
 
