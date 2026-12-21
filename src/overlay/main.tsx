@@ -4,6 +4,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow"
 
 import {
   commitSelection,
+  errorMessage,
   overlayBootstrap,
   overlayPollCancel,
 } from "@/lib/api"
@@ -14,6 +15,7 @@ import "@/index.css"
 function OverlayApp() {
   const [session, setSession] = useState<OverlayInit | null>(null)
   const [status, setStatus] = useState("Ready")
+  const [saveError, setSaveError] = useState<string | null>(null)
   const cursorRef = useRef({ x: 0, y: 0 })
   const dragRef = useRef<{ start: Rect; current: Rect } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -137,6 +139,7 @@ function OverlayApp() {
   }
 
   function commit(mode: "leftCommitExit" | "rightCommitContinue", imageRect: Rect) {
+    setSaveError(null)
     void commitSelection({
       mode,
       monitorLabel: monitor.label,
@@ -149,6 +152,8 @@ function OverlayApp() {
         setStatus(`Saved ${path.split(/[/\\]/).pop()}`)
         window.setTimeout(() => setStatus("Ready for next screenshot..."), 1600)
       }
+    }).catch((error: unknown) => {
+      setSaveError(errorMessage(error, "Could not save the screenshot."))
     })
   }
 
@@ -197,6 +202,15 @@ function OverlayApp() {
         }}
         onContextMenu={(event) => event.preventDefault()}
       />
+      {saveError ? (
+        <div
+          role="alert"
+          className="pointer-events-none absolute top-8 left-1/2 w-[min(420px,90vw)] -translate-x-1/2 rounded-xl bg-black/80 p-4 text-sm text-white ring-1 ring-destructive"
+        >
+          <p>{saveError}</p>
+          <p className="text-white/70">Try again, or press Esc to cancel.</p>
+        </div>
+      ) : null}
       {session.showInstructions ? (
         <div className="pointer-events-none absolute bottom-8 left-1/2 w-[min(420px,90vw)] -translate-x-1/2 rounded-xl bg-black/70 p-4 text-sm text-white ring-1 ring-white/10">
           <p>Click a window or monitor · drag a region</p>

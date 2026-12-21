@@ -26,3 +26,11 @@ pub fn copy_text(text: &str) -> AppResult<()> {
         .set_text(text)
         .map_err(|error| AppError::msg(error.to_string()))
 }
+
+pub fn copy_files(paths: &[String]) -> AppResult<()> {
+    let mut clipboard = Clipboard::new().map_err(|error| AppError::msg(error.to_string()))?;
+    clipboard
+        .set()
+        .file_list(paths)
+        .map_err(|error| AppError::msg(error.to_string()))
+}

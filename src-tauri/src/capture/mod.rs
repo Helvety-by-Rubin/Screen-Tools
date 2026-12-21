@@ -79,11 +79,24 @@ pub fn start_screenshot_session(app: AppHandle) -> AppResult<()> {
     if !overlay.try_begin(HotkeySessionKind::Screenshot) {
         return Ok(());
     }
+    let result = open_screenshot_session(&app);
+    if result.is_err() {
+        end_capture_session(&app);
+    }
+    result
+}
 
+/// Releases everything a screenshot session holds, so the next one can start.
+fn end_capture_session(app: &AppHandle) {
+    overlay::close_capture_overlays(app);
+    *app.state::<CaptureState>().freeze.lock() = None;
+    app.state::<ActiveOverlay>().end();
+}
+
+fn open_screenshot_session(app: &AppHandle) -> AppResult<()> {
     let settings = app.state::<SettingsStore>().get();
-    let folder = resolve_save_folder(&app, &settings);
+    let folder = resolve_save_folder(app, &settings);
     if folder.exists() && !folder.is_dir() {
-        overlay.end();
         return Err(AppError::msg("Save location exists and is not a folder."));
     }
 
@@ -129,16 +142,12 @@ pub fn start_screenshot_session(app: AppHandle) -> AppResult<()> {
         overlays: overlay_payloads,
     });
 
-    if let Err(error) = overlay::show_capture_overlays(
-        &app,
+    overlay::show_capture_overlays(
+        app,
         &overlays,
         settings.show_screenshot_overlay_instructions,
         settings.screenshot_border_intensity,
-    ) {
-        overlay.end();
-        *app.state::<CaptureState>().freeze.lock() = None;
-        return Err(error);
-    }
+    )?;
 
     let _ = app.emit("session-status", "Screenshot overlay ready.");
     Ok(())
@@ -146,9 +155,7 @@ pub fn start_screenshot_session(app: AppHandle) -> AppResult<()> {
 
 pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<Option<String>> {
     if matches!(commit.mode, SelectionCommitMode::Cancel) {
-        overlay::close_capture_overlays(app);
-        app.state::<ActiveOverlay>().end();
-        *app.state::<CaptureState>().freeze.lock() = None;
+        end_capture_session(app);
         let _ = app.emit("session-status", "Screenshot canceled.");
         return Ok(None);
     }
@@ -189,19 +196,22 @@ pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<O
 
     let png = encode_png(&processed)?;
     let path = save::write_png_unique(&folder, &png)?;
+    let mut status = format!("Saved screenshot: {}", path.display());
     if matches!(commit.mode, SelectionCommitMode::LeftCommitExit) {
-        crate::clipboard::copy_png(&png)?;
-        overlay::close_capture_overlays(app);
-        app.state::<ActiveOverlay>().end();
-        *app.state::<CaptureState>().freeze.lock() = None;
+        // The file is already saved, so a busy clipboard must not keep the overlay open.
+        if let Err(error) = crate::clipboard::copy_png(&png) {
+            log::warn!("Could not copy the screenshot: {error}");
+            status = format!(
+                "Saved, but could not copy to the clipboard: {}",
+                path.display()
+            );
+        }
+        end_capture_session(app);
         restore_main_if_hidden(app);
     }
 
     let _ = app.emit("gallery-changed", path.clone());
-    let _ = app.emit(
-        "session-status",
-        format!("Saved screenshot: {}", path.display()),
-    );
+    let _ = app.emit("session-status", status);
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -223,14 +233,24 @@ fn capture_all_monitors() -> AppResult<Vec<MonitorFrame>> {
         let rgba = monitor
             .capture_image()
             .map_err(|error| AppError::msg(error.to_string()))?;
+        let bounds = monitor_bounds(monitor)?;
         frames.push(MonitorFrame {
             label: format!("overlay-{index}"),
-            bounds: monitor_bounds(monitor)?,
-            scale_factor: 1.0,
+            scale_factor: pixels_per_unit(rgba.width(), bounds.width),
+            bounds,
             image: rgba,
         });
     }
     Ok(frames)
+}
+
+/// Captured pixels per unit of the monitor's reported bounds. This is 1.0 on Windows, where
+/// the bounds are physical pixels, and the display scale where they are logical (macOS, Linux).
+fn pixels_per_unit(image_width: u32, bounds_width: i32) -> f64 {
+    if image_width == 0 || bounds_width <= 0 {
+        return 1.0;
+    }
+    f64::from(image_width) / f64::from(bounds_width)
 }
 
 fn crop_image(image: &RgbaImage, crop: &Rect) -> RgbaImage {
@@ -298,4 +318,17 @@ fn monitor_bounds(monitor: &Monitor) -> AppResult<Rect> {
         width,
         height,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pixels_per_unit_matches_the_bounds_unit() {
+        assert_eq!(pixels_per_unit(3840, 3840), 1.0);
+        assert_eq!(pixels_per_unit(2880, 1440), 2.0);
+        assert_eq!(pixels_per_unit(0, 1920), 1.0);
+        assert_eq!(pixels_per_unit(1920, 0), 1.0);
+    }
 }

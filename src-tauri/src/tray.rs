@@ -3,11 +3,14 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager};
 
 use crate::error::AppResult;
+use crate::hotkeys::{HotkeySessionKind, emit_session};
 use crate::settings::SettingsStore;
 
 pub fn setup(app: &AppHandle) -> AppResult<()> {
     let settings = app.state::<SettingsStore>().get();
     let open = MenuItem::with_id(app, "open", "Open Helvety Screen Tools", true, None::<&str>)?;
+    let screenshot = MenuItem::with_id(app, "screenshot", "Take screenshot", true, None::<&str>)?;
+    let live_draw = MenuItem::with_id(app, "live-draw", "Start Live Draw", true, None::<&str>)?;
     let listeners = CheckMenuItem::with_id(
         app,
         "listeners",
@@ -18,7 +21,17 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
     )?;
     let separator = PredefinedMenuItem::separator(app)?;
     let exit = MenuItem::with_id(app, "exit", "Exit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &listeners, &separator, &exit])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &open,
+            &screenshot,
+            &live_draw,
+            &listeners,
+            &separator,
+            &exit,
+        ],
+    )?;
 
     let icon = app
         .default_window_icon()
@@ -32,6 +45,8 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main(app),
+            "screenshot" => start_session(app, HotkeySessionKind::Screenshot),
+            "live-draw" => start_session(app, HotkeySessionKind::LiveDraw),
             "listeners" => toggle_listeners(app),
             "exit" => app.exit(0),
             _ => {}
@@ -48,6 +63,12 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
         })
         .build(app)?;
     Ok(())
+}
+
+// Menu events run on the main thread, which overlay creation waits on.
+fn start_session(app: &AppHandle, kind: HotkeySessionKind) {
+    let app = app.clone();
+    std::thread::spawn(move || emit_session(&app, kind));
 }
 
 pub fn show_main(app: &AppHandle) {

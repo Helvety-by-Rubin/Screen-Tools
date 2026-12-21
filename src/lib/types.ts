@@ -72,6 +72,16 @@ export type GalleryItem = {
   relativeAge: string
   section: GallerySection
   modifiedUnix: number
+  sizeBytes: number
+  width: number
+  height: number
+  edited: boolean
+}
+
+export type DeleteOutcome = {
+  deleted: number
+  failed: string[]
+  error: string | null
 }
 
 export type Rect = {

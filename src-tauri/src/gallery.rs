@@ -1,10 +1,11 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, NaiveDate};
 use image::imageops::FilterType;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -31,6 +32,21 @@ pub struct GalleryItem {
     pub relative_age: String,
     pub section: GallerySection,
     pub modified_unix: i64,
+    pub size_bytes: u64,
+    /// Zero when the PNG header cannot be read.
+    pub width: u32,
+    pub height: u32,
+    /// Written by the editor rather than captured from the screen.
+    pub edited: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteOutcome {
+    pub deleted: usize,
+    /// Paths that are still on disk.
+    pub failed: Vec<String>,
+    pub error: Option<String>,
 }
 
 pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<GalleryItem>> {
@@ -56,6 +72,7 @@ pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<Ga
         let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         let datetime = DateTime::<Local>::from(modified);
         let age = now.signed_duration_since(datetime);
+        let (width, height) = png_dimensions(&path).unwrap_or_default();
         items.push(GalleryItem {
             path: path.to_string_lossy().into_owned(),
             file_name: path
@@ -64,8 +81,14 @@ pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<Ga
                 .unwrap_or_default(),
             modified_display: datetime.format("%d.%m.%Y %H:%M").to_string(),
             relative_age: relative_age(age.num_seconds()),
-            section: section_for(age.num_hours()),
+            section: section_for(now.date_naive(), datetime.date_naive()),
             modified_unix: datetime.timestamp(),
+            size_bytes: metadata.len(),
+            width,
+            height,
+            edited: path
+                .file_stem()
+                .is_some_and(|stem| is_editor_export(&stem.to_string_lossy())),
         });
     }
     items.sort_by_key(|item| std::cmp::Reverse(item.modified_unix));
@@ -126,57 +149,117 @@ fn thumbnail_cache_file(cache_dir: &Path, source: &Path) -> Option<PathBuf> {
     )
 }
 
-pub fn delete_capture(path: &str) -> AppResult<()> {
-    let file = PathBuf::from(path);
-    if file
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_none_or(|ext| !ext.eq_ignore_ascii_case("png"))
-    {
+/// Deletes several captures at once: to the Recycle Bin on Windows, permanently elsewhere.
+pub fn delete_captures(paths: &[String]) -> AppResult<DeleteOutcome> {
+    let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    if files.iter().any(|file| !is_png(file)) {
         return Err(AppError::msg("Only PNG captures can be deleted."));
     }
-    if !file.exists() {
-        return Ok(());
+    let existing: Vec<PathBuf> = files.into_iter().filter(|file| file.exists()).collect();
+    if existing.is_empty() {
+        return Ok(DeleteOutcome::default());
     }
     #[cfg(windows)]
-    {
-        if trash_windows(&file).is_ok() {
-            return Ok(());
+    let result = trash_windows(&existing);
+    #[cfg(not(windows))]
+    let result = existing
+        .iter()
+        .map(std::fs::remove_file)
+        .fold(Ok(()), |all, one| all.and(one));
+
+    let failed: Vec<String> = existing
+        .iter()
+        .filter(|file| file.exists())
+        .map(|file| file.to_string_lossy().into_owned())
+        .collect();
+    Ok(DeleteOutcome {
+        deleted: existing.len() - failed.len(),
+        error: result
+            .err()
+            .filter(|_| !failed.is_empty())
+            .map(|error| error.to_string()),
+        failed,
+    })
+}
+
+/// Renames a capture inside its folder and returns the new path.
+pub fn rename_capture(path: &str, new_name: &str) -> AppResult<String> {
+    let source = Path::new(path);
+    let target = renamed_path(source, new_name)?;
+    if target != source {
+        // `rename` replaces an existing target, so look first. A change of case alone finds
+        // the capture itself on a case-insensitive file system.
+        let same_file = match (source.canonicalize(), target.canonicalize()) {
+            (Ok(source), Ok(target)) => source == target,
+            _ => false,
+        };
+        if target.exists() && !same_file {
+            return Err(AppError::msg("A capture with this name already exists."));
         }
+        std::fs::rename(source, &target)?;
     }
-    std::fs::remove_file(file)?;
-    Ok(())
+    Ok(target.to_string_lossy().into_owned())
+}
+
+fn renamed_path(source: &Path, new_name: &str) -> AppResult<PathBuf> {
+    if !is_png(source) {
+        return Err(AppError::msg("Only PNG captures can be renamed."));
+    }
+    let name = new_name.trim();
+    let stem = match name.char_indices().rev().nth(3) {
+        Some((index, _)) if name[index..].eq_ignore_ascii_case(".png") => name[..index].trim_end(),
+        _ => name,
+    };
+    if stem.is_empty() {
+        return Err(AppError::msg("Enter a name."));
+    }
+    let forbidden = |c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c);
+    if stem.contains(forbidden) || stem.starts_with('.') {
+        return Err(AppError::msg(
+            r#"A name cannot start with a dot or contain < > : " / \ | ? *"#,
+        ));
+    }
+    Ok(source.with_file_name(format!("{stem}.png")))
 }
 
 #[cfg(windows)]
-fn trash_windows(path: &Path) -> std::io::Result<()> {
+fn trash_windows(paths: &[PathBuf]) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::UI::Shell::{
-        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
-        SHFileOperationW,
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+        FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
     };
     use windows::core::PCWSTR;
 
-    // The shell needs a normalized absolute path in a double-null-terminated list.
-    let from: Vec<u16> = std::path::absolute(path)?
-        .as_os_str()
-        .encode_wide()
-        .chain([0, 0])
-        .collect();
+    // The shell needs normalized absolute paths in a double-null-terminated list.
+    let mut from: Vec<u16> = Vec::new();
+    for path in paths {
+        from.extend(std::path::absolute(path)?.as_os_str().encode_wide());
+        from.push(0);
+    }
+    from.push(0);
     let mut operation = SHFILEOPSTRUCTW {
         wFunc: FO_DELETE,
         pFrom: PCWSTR(from.as_ptr()),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT).0 as u16,
+        // Windows asks first when the file cannot be recycled and would be deleted for good.
+        fFlags: (FOF_ALLOWUNDO
+            | FOF_NOCONFIRMATION
+            | FOF_NOERRORUI
+            | FOF_SILENT
+            | FOF_WANTNUKEWARNING)
+            .0 as u16,
         ..Default::default()
     };
     // SAFETY: `operation` and the `from` buffer it points to outlive this synchronous call.
     let code = unsafe { SHFileOperationW(&mut operation) };
-    if code == 0 && !operation.fAnyOperationsAborted.as_bool() {
-        Ok(())
-    } else {
+    if operation.fAnyOperationsAborted.as_bool() {
+        Err(std::io::Error::other("The deletion was canceled."))
+    } else if code != 0 {
         Err(std::io::Error::other(format!(
-            "recycle bin delete failed ({code:#x})"
+            "Could not move to the Recycle Bin ({code:#x})."
         )))
+    } else {
+        Ok(())
     }
 }
 
@@ -190,15 +273,42 @@ fn is_png(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
 }
 
-fn section_for(age_hours: i64) -> GallerySection {
-    if age_hours < 24 {
-        GallerySection::Today
-    } else if age_hours < 48 {
-        GallerySection::Yesterday
-    } else if age_hours < 24 * 7 {
-        GallerySection::LastWeek
-    } else {
-        GallerySection::Older
+/// Reads the size from the PNG header without decoding the image.
+fn png_dimensions(path: &Path) -> Option<(u32, u32)> {
+    let mut header = [0u8; 24];
+    std::fs::File::open(path)
+        .ok()?
+        .read_exact(&mut header)
+        .ok()?;
+    if !header.starts_with(b"\x89PNG\r\n\x1a\n") || &header[12..16] != b"IHDR" {
+        return None;
+    }
+    let width = u32::from_be_bytes(header[16..20].try_into().ok()?);
+    let height = u32::from_be_bytes(header[20..24].try_into().ok()?);
+    Some((width, height))
+}
+
+/// True for the names the editor gives its exports, including a `_2` style counter.
+fn is_editor_export(stem: &str) -> bool {
+    let base = match stem.rsplit_once('_') {
+        Some((base, counter))
+            if !counter.is_empty() && counter.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            base
+        }
+        _ => stem,
+    };
+    ["_edited", "_crop", "_resized"]
+        .iter()
+        .any(|suffix| base.ends_with(suffix))
+}
+
+fn section_for(today: NaiveDate, day: NaiveDate) -> GallerySection {
+    match today.signed_duration_since(day).num_days() {
+        ..=0 => GallerySection::Today,
+        1 => GallerySection::Yesterday,
+        2..=7 => GallerySection::LastWeek,
+        _ => GallerySection::Older,
     }
 }
 
@@ -211,5 +321,81 @@ fn relative_age(seconds: i64) -> String {
         format!("{} h ago", seconds / 3600)
     } else {
         format!("{} d ago", seconds / 86_400)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sections_follow_calendar_days() {
+        let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+        let day = |ago| today - chrono::Duration::days(ago);
+        assert_eq!(section_for(today, day(-1)), GallerySection::Today);
+        assert_eq!(section_for(today, day(0)), GallerySection::Today);
+        assert_eq!(section_for(today, day(1)), GallerySection::Yesterday);
+        assert_eq!(section_for(today, day(7)), GallerySection::LastWeek);
+        assert_eq!(section_for(today, day(8)), GallerySection::Older);
+    }
+
+    #[test]
+    fn recognizes_editor_exports() {
+        assert!(is_editor_export("a-HelvetyScreenshot_edited"));
+        assert!(is_editor_export("a-HelvetyScreenshot_crop_resized_2"));
+        assert!(!is_editor_export("260310_1200_00_123-HelvetyScreenshot"));
+        assert!(!is_editor_export("260310_1200_00_123-HelvetyScreenshot_1"));
+    }
+
+    #[test]
+    fn reads_dimensions_from_the_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("a.png");
+        image::RgbaImage::new(7, 3).save(&png).unwrap();
+        assert_eq!(png_dimensions(&png), Some((7, 3)));
+        let broken = dir.path().join("b.png");
+        std::fs::write(&broken, [0u8; 40]).unwrap();
+        assert_eq!(png_dimensions(&broken), None);
+    }
+
+    #[test]
+    fn rename_validates_the_name() {
+        let source = Path::new("captures").join("old.png");
+        let expected = Path::new("captures").join("new.png");
+        assert_eq!(renamed_path(&source, " new ").unwrap(), expected);
+        assert_eq!(renamed_path(&source, "new.PNG").unwrap(), expected);
+        assert_eq!(
+            renamed_path(&source, "über").unwrap(),
+            Path::new("captures").join("über.png")
+        );
+        for bad in ["", "  ", ".png", "../up", "a\\b", "a:b", "what?"] {
+            assert!(renamed_path(&source, bad).is_err(), "{bad:?}");
+        }
+        assert!(renamed_path(Path::new("notes.txt"), "new").is_err());
+    }
+
+    #[test]
+    fn rename_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.png"), dir.path().join("b.png"));
+        std::fs::write(&a, "a").unwrap();
+        std::fs::write(&b, "b").unwrap();
+        assert!(rename_capture(&a.to_string_lossy(), "b").is_err());
+        assert_eq!(std::fs::read(&b).unwrap(), b"b");
+        let renamed = rename_capture(&a.to_string_lossy(), "A").unwrap();
+        assert!(renamed.ends_with("A.png"));
+        assert_eq!(std::fs::read(renamed).unwrap(), b"a");
+    }
+
+    #[test]
+    fn delete_rejects_other_files_and_skips_missing_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = dir.path().join("a.txt");
+        std::fs::write(&text, "keep").unwrap();
+        assert!(delete_captures(&[text.to_string_lossy().into_owned()]).is_err());
+        assert!(text.exists());
+        let missing = dir.path().join("gone.png").to_string_lossy().into_owned();
+        let outcome = delete_captures(&[missing]).unwrap();
+        assert_eq!((outcome.deleted, outcome.failed.len()), (0, 0));
     }
 }

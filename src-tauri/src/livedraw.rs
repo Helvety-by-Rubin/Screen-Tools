@@ -39,10 +39,17 @@ pub fn start_live_draw_session(app: AppHandle) -> AppResult<()> {
     if !overlay.try_begin(HotkeySessionKind::LiveDraw) {
         return Ok(());
     }
+    let result = open_live_draw_session(&app);
+    if result.is_err() {
+        release_live_draw(&app);
+    }
+    result
+}
+
+fn open_live_draw_session(app: &AppHandle) -> AppResult<()> {
     let settings = app.state::<SettingsStore>().get();
     let monitors = Monitor::all().map_err(|error| AppError::msg(error.to_string()))?;
     if monitors.is_empty() {
-        overlay.end();
         return Err(AppError::msg("No monitors found."));
     }
     let mut min_x = i32::MAX;
@@ -69,12 +76,6 @@ pub fn start_live_draw_session(app: AppHandle) -> AppResult<()> {
     }
     let width = (max_x - min_x).max(1) as f64;
     let height = (max_y - min_y).max(1) as f64;
-    if let Err(error) =
-        overlay::show_live_draw_overlay(&app, f64::from(min_x), f64::from(min_y), width, height)
-    {
-        overlay.end();
-        return Err(error);
-    }
     let payload = LiveDrawInit {
         x: min_x,
         y: min_y,
@@ -86,14 +87,20 @@ pub fn start_live_draw_session(app: AppHandle) -> AppResult<()> {
         intensity: settings.screenshot_border_intensity,
         shape_modifiers: settings.live_draw_shape_modifiers,
     };
+    // The overlay page reads the payload as soon as it loads.
     *app.state::<LiveDrawState>().payload.lock() = Some(payload.clone());
+    overlay::show_live_draw_overlay(app, f64::from(min_x), f64::from(min_y), width, height)?;
     let _ = app.emit("livedraw-init", payload);
     Ok(())
 }
 
-pub fn end_live_draw(app: &AppHandle) {
+fn release_live_draw(app: &AppHandle) {
     overlay::close_live_draw(app);
-    app.state::<ActiveOverlay>().end();
     *app.state::<LiveDrawState>().payload.lock() = None;
+    app.state::<ActiveOverlay>().end();
+}
+
+pub fn end_live_draw(app: &AppHandle) {
+    release_live_draw(app);
     let _ = app.emit("session-status", "Live Draw closed.");
 }

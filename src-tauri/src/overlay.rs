@@ -1,6 +1,6 @@
 use parking_lot::Mutex;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::capture::MonitorOverlay;
 use crate::error::AppResult;
@@ -70,6 +70,26 @@ pub struct OverlayInitPayload {
     pub intensity: ScreenshotBorderIntensity,
 }
 
+/// Fits an overlay to monitor bounds, which are physical pixels on Windows and logical units
+/// elsewhere. Moving to a monitor with another DPI makes Windows rescale the window, so the
+/// size is set after the first move and the position is set again afterwards.
+fn place_overlay(window: &WebviewWindow, x: f64, y: f64, width: f64, height: f64) -> AppResult<()> {
+    #[cfg(windows)]
+    let (position, size) = (
+        tauri::Position::from(tauri::PhysicalPosition::new(x, y)),
+        tauri::Size::from(tauri::PhysicalSize::new(width, height)),
+    );
+    #[cfg(not(windows))]
+    let (position, size) = (
+        tauri::Position::from(tauri::LogicalPosition::new(x, y)),
+        tauri::Size::from(tauri::LogicalSize::new(width, height)),
+    );
+    window.set_position(position)?;
+    window.set_size(size)?;
+    window.set_position(position)?;
+    Ok(())
+}
+
 pub fn show_capture_overlays(
     app: &AppHandle,
     overlays: &[MonitorOverlay],
@@ -83,10 +103,6 @@ pub fn show_capture_overlays(
         } else {
             monitor.scale_factor
         };
-        let logical_width = f64::from(monitor.width) / scale;
-        let logical_height = f64::from(monitor.height) / scale;
-        let logical_x = f64::from(monitor.x) / scale;
-        let logical_y = f64::from(monitor.y) / scale;
         let window =
             WebviewWindowBuilder::new(app, &monitor.label, WebviewUrl::App("overlay.html".into()))
                 .title("Screenshot")
@@ -95,11 +111,16 @@ pub fn show_capture_overlays(
                 .skip_taskbar(true)
                 .resizable(false)
                 .focused(true)
-                .visible(true)
-                .inner_size(logical_width, logical_height)
-                .position(logical_x, logical_y)
+                .visible(false)
                 .shadow(false)
                 .build()?;
+        place_overlay(
+            &window,
+            f64::from(monitor.x),
+            f64::from(monitor.y),
+            f64::from(monitor.width) / scale,
+            f64::from(monitor.height) / scale,
+        )?;
         let _ = window.set_ignore_cursor_events(false);
         let _ = window.show();
         let _ = window.set_focus();
@@ -146,11 +167,10 @@ pub fn show_live_draw_overlay(
             .transparent(true)
             .resizable(false)
             .focused(true)
-            .visible(true)
-            .inner_size(width, height.max(1.0) - 1.0)
-            .position(x, y)
+            .visible(false)
             .shadow(false)
             .build()?;
+    place_overlay(&window, x, y, width, height.max(2.0) - 1.0)?;
     let _ = window.set_ignore_cursor_events(false);
     let _ = window.show();
     let _ = window.set_focus();

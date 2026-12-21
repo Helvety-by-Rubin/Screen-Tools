@@ -3,10 +3,12 @@ use tauri::{AppHandle, Manager, State};
 use crate::capture::{self, SelectionCommit};
 use crate::compose;
 use crate::error::AppResult;
-use crate::gallery::{self, GalleryItem};
+use crate::gallery::{self, DeleteOutcome, GalleryItem};
 use crate::hotkeys::{HotkeyService, HotkeySessionKind};
 use crate::overlay::{self, ActiveOverlay};
-use crate::settings::{AppSettings, SettingsStore, resolve_save_folder, verify_writable_dir};
+use crate::settings::{
+    AppSettings, SettingsStore, ensure_save_folder_dir, resolve_save_folder, verify_writable_dir,
+};
 use crate::tray;
 
 #[tauri::command]
@@ -81,7 +83,7 @@ pub fn get_save_folder(app: AppHandle, store: State<SettingsStore>) -> String {
         .into_owned()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_captures(app: AppHandle, store: State<SettingsStore>) -> AppResult<Vec<GalleryItem>> {
     gallery::list_captures(&app, &store)
 }
@@ -97,10 +99,44 @@ pub fn capture_thumbnail(app: AppHandle, path: String) -> AppResult<String> {
 }
 
 #[tauri::command(async)]
-pub fn delete_capture(app: AppHandle, path: String) -> AppResult<()> {
-    gallery::delete_capture(&path)?;
+pub fn delete_captures(app: AppHandle, paths: Vec<String>) -> AppResult<DeleteOutcome> {
+    let outcome = gallery::delete_captures(&paths)?;
     gallery::emit_changed(&app);
-    Ok(())
+    Ok(outcome)
+}
+
+#[tauri::command(async)]
+pub fn rename_capture(app: AppHandle, path: String, name: String) -> AppResult<String> {
+    let renamed = gallery::rename_capture(&path, &name)?;
+    gallery::emit_changed(&app);
+    Ok(renamed)
+}
+
+#[tauri::command(async)]
+pub fn open_save_folder(app: AppHandle, store: State<SettingsStore>) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+
+    let folder = resolve_save_folder(&app, &store.get());
+    ensure_save_folder_dir(&folder)?;
+    app.opener()
+        .open_path(folder.to_string_lossy(), None::<&str>)
+        .map_err(|error| crate::error::AppError::msg(error.to_string()))
+}
+
+/// Opens the file manager with the given captures selected.
+#[tauri::command(async)]
+pub fn reveal_captures(app: AppHandle, paths: Vec<String>) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+
+    app.opener()
+        .reveal_items_in_dir(&paths)
+        .map_err(|error| crate::error::AppError::msg(error.to_string()))
+}
+
+/// Copies the files themselves, so they can be pasted into a folder, mail, or chat.
+#[tauri::command(async)]
+pub fn copy_capture_files(paths: Vec<String>) -> AppResult<()> {
+    crate::clipboard::copy_files(&paths)
 }
 
 #[tauri::command(async)]
@@ -201,14 +237,18 @@ pub fn save_editor_export(
     data_url: String,
     suffix: String,
     copy: bool,
-) -> AppResult<String> {
+) -> AppResult<compose::ExportResult> {
     let png = compose::png_from_data_url(&data_url)?;
-    if copy {
-        crate::clipboard::copy_png(&png)?;
-    }
     let output = compose::write_editor_export(&path, &png, &suffix)?;
     gallery::emit_changed(&app);
-    Ok(output.to_string_lossy().into_owned())
+    let copied = copy
+        && crate::clipboard::copy_png(&png)
+            .inspect_err(|error| log::warn!("Could not copy the export: {error}"))
+            .is_ok();
+    Ok(compose::ExportResult {
+        path: output.to_string_lossy().into_owned(),
+        copied,
+    })
 }
 
 #[tauri::command]

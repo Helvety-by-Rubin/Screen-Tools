@@ -14,8 +14,8 @@
   <description>
     <p>
       Helvety Screen Tools freezes the desktop, snaps a window or region, annotates PNG
-      captures, and draws over the live screen. Global chords open screenshot and Live Draw
-      overlays. Installers are per-user; a portable marker next to the binary keeps data beside
+      captures, and draws over the live screen. Screenshot and Live Draw
+      start from the tray menu. Installers are per-user; a portable marker next to the binary keeps data beside
       the app.
     </p>
   </description>

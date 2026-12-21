@@ -1,23 +1,52 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react"
+import { flushSync } from "react-dom"
 import { listen } from "@tauri-apps/api/event"
-import { CopyIcon, ImageIcon, Trash2Icon } from "lucide-react"
+import {
+  CopyIcon,
+  ExpandIcon,
+  FilesIcon,
+  FolderOpenIcon,
+  FolderSearchIcon,
+  ImageIcon,
+  ListChecksIcon,
+  PencilIcon,
+  RefreshCwIcon,
+  SearchXIcon,
+  TextCursorInputIcon,
+  Trash2Icon,
+} from "lucide-react"
 import { toast } from "sonner"
 
+import { CapturePreview } from "@/components/gallery/capture-preview"
+import { GalleryCard, type CardActions } from "@/components/gallery/gallery-card"
+import { GalleryToolbar } from "@/components/gallery/gallery-toolbar"
+import { RenameDialog } from "@/components/gallery/rename-dialog"
+import { SelectionBar } from "@/components/gallery/selection-bar"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@/components/ui/alert"
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuGroup,
   ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -25,65 +54,418 @@ import {
 } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  captureThumbnail,
+  copyCaptureFiles,
   copyImageFile,
-  deleteCapture,
+  deleteCaptures,
+  errorMessage,
   listCaptures,
   openEditor,
+  openSaveFolder,
+  revealCaptures,
 } from "@/lib/api"
-import type { GalleryItem, GallerySection } from "@/lib/types"
+import {
+  NO_FILTERS,
+  countLabel,
+  filterItems,
+  formatBytes,
+  groupItems,
+  hasFilters,
+  loadPrefs,
+  savePrefs,
+  sortItems,
+  type GalleryFilters,
+  type GalleryPrefs,
+  type GalleryView,
+} from "@/lib/gallery"
+import type { GalleryItem } from "@/lib/types"
+import { cn } from "cn"
 
-const SECTION_LABELS: Record<GallerySection, string> = {
-  today: "Today",
-  yesterday: "Yesterday",
-  lastWeek: "Last week",
-  older: "Older",
+// Only Windows moves captures to the Recycle Bin; elsewhere deleting is permanent.
+const DELETES_TO_RECYCLE_BIN = navigator.userAgent.includes("Windows")
+const MOD_KEY = navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl+"
+
+const LAYOUTS: Record<GalleryView, string> = {
+  grid: "grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-3",
+  large: "grid grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] gap-4",
+  list: "flex flex-col gap-1.5",
 }
+
+/** Layers that handle the keyboard themselves while they are open. */
+const OPEN_LAYER = ["dialog", "alertdialog", "menu", "listbox"]
+  .map((role) => `[role="${role}"]:not([data-closed], [data-closed] *)`)
+  .join(", ")
 
 type GalleryPageProps = {
   listenersEnabled: boolean
   onOpenSettings: () => void
 }
 
+/** Runs a command and reports a failure as a toast. */
+async function attempt(action: () => Promise<unknown>, failure: string, success?: string) {
+  try {
+    await action()
+    if (success) toast.success(success)
+  } catch (error) {
+    toast.error(errorMessage(error, failure))
+  }
+}
+
+function captureElements() {
+  return Array.from(document.querySelectorAll<HTMLElement>("[data-capture]"))
+}
+
+function focusCapture(path: string) {
+  const card = captureElements().find((element) => element.dataset.capture === path)
+  card?.querySelector<HTMLElement>("[data-main]")?.focus()
+}
+
+/** The capture an arrow key leads to, judged by where the cards are on screen. */
+function neighbor(from: string, key: string): string | undefined {
+  const cards = captureElements()
+  const index = cards.findIndex((card) => card.dataset.capture === from)
+  const current = cards[index]
+  if (!current) return undefined
+  if (key === "Home") return cards[0]?.dataset.capture
+  if (key === "End") return cards[cards.length - 1]?.dataset.capture
+  if (key === "ArrowLeft") return cards[index - 1]?.dataset.capture
+  if (key === "ArrowRight") return cards[index + 1]?.dataset.capture
+
+  const step = key === "ArrowUp" ? -1 : 1
+  const origin = current.getBoundingClientRect()
+  let rowTop: number | null = null
+  let best: { path: string | undefined; distance: number } | null = null
+  for (let i = index + step; i >= 0 && i < cards.length; i += step) {
+    const card = cards[i]
+    if (!card) break
+    const rect = card.getBoundingClientRect()
+    if (Math.abs(rect.top - origin.top) < 2) continue
+    if (rowTop === null) rowTop = rect.top
+    else if (Math.abs(rect.top - rowTop) >= 2) break
+    const distance = Math.abs(rect.left - origin.left)
+    if (!best || distance < best.distance) best = { path: card.dataset.capture, distance }
+  }
+  return best?.path
+}
+
 export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPageProps) {
   const [items, setItems] = useState<GalleryItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [filters, setFilters] = useState<GalleryFilters>(NO_FILTERS)
+  const [prefs, setPrefs] = useState<GalleryPrefs>(loadPrefs)
+  const [selection, setSelection] = useState<ReadonlySet<string>>(new Set())
+  const [focusedPath, setFocusedPath] = useState<string | null>(null)
+  const [previewPath, setPreviewPath] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<GalleryItem | null>(null)
+  const [confirming, setConfirming] = useState<string[]>([])
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [menuPaths, setMenuPaths] = useState<string[]>([])
+
+  const searchRef = useRef<HTMLInputElement>(null)
+  const anchorRef = useRef<string | null>(null)
+  const refreshIdRef = useRef(0)
+  const deletingRef = useRef(false)
 
   const refresh = useCallback(async () => {
-    setItems(await listCaptures())
-    setLoading(false)
+    const id = ++refreshIdRef.current
+    try {
+      const next = await listCaptures()
+      if (id === refreshIdRef.current) setItems(next)
+    } catch (error) {
+      toast.error(errorMessage(error, "Gallery failed to load"))
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   useEffect(() => {
-    void refresh().catch((error: unknown) => {
-      toast.error(error instanceof Error ? error.message : "Gallery failed to load")
-      setLoading(false)
-    })
-    const unlisten = listen("gallery-changed", () => {
-      void refresh()
-    })
+    void refresh()
+    const unlisten = listen("gallery-changed", () => void refresh())
+    // Files may have been changed in the file manager meanwhile.
+    const onFocus = () => void refresh()
+    window.addEventListener("focus", onFocus)
     return () => {
+      window.removeEventListener("focus", onFocus)
       void unlisten.then((fn) => fn())
     }
   }, [refresh])
 
-  const grouped = useMemo(() => {
-    const sections: GallerySection[] = ["today", "yesterday", "lastWeek", "older"]
-    return sections
-      .map((section) => ({
-        section,
-        items: items.filter((item) => item.section === section),
-      }))
-      .filter((group) => group.items.length > 0)
-  }, [items])
+  const groups = useMemo(
+    () => groupItems(sortItems(filterItems(items, filters), prefs.sort), prefs.sort),
+    [items, filters, prefs.sort],
+  )
+  const visible = useMemo(() => groups.flatMap((group) => group.items), [groups])
+  // Captures hidden by a filter never count as selected, so no action can touch them unseen.
+  const selected = useMemo(
+    () => visible.filter((item) => selection.has(item.path)),
+    [visible, selection],
+  )
+  const selecting = selected.length > 0
+  const tabStop = visible.some((item) => item.path === focusedPath)
+    ? focusedPath
+    : (visible[0]?.path ?? null)
+  const menuItem = menuPaths.length === 1 ? items.find((item) => item.path === menuPaths[0]) : undefined
+
+  function changePrefs(patch: Partial<GalleryPrefs>) {
+    const next = { ...prefs, ...patch }
+    setPrefs(next)
+    savePrefs(next)
+  }
+
+  function select(paths: Iterable<string>) {
+    setSelection(new Set(paths))
+  }
+
+  function selectAll() {
+    select(visible.map((item) => item.path))
+  }
+
+  function toggle(path: string, range: boolean) {
+    const next = new Set(selected.map((item) => item.path))
+    const anchor = visible.findIndex((item) => item.path === anchorRef.current)
+    const target = visible.findIndex((item) => item.path === path)
+    if (range && anchor >= 0 && target >= 0) {
+      const [start, end] = anchor < target ? [anchor, target] : [target, anchor]
+      for (const item of visible.slice(start, end + 1)) next.add(item.path)
+    } else {
+      if (!next.delete(path)) next.add(path)
+      anchorRef.current = path
+    }
+    setSelection(next)
+  }
+
+  function toggleGroup(group: GalleryItem[], on: boolean) {
+    const next = new Set(selected.map((item) => item.path))
+    for (const item of group) {
+      if (on) next.add(item.path)
+      else next.delete(item.path)
+    }
+    setSelection(next)
+  }
+
+  function edit(path: string) {
+    void attempt(() => openEditor(path), "Could not open the editor")
+  }
+
+  function copyImage(path: string) {
+    void attempt(() => copyImageFile(path), "Could not copy the image", "Copied to clipboard")
+  }
+
+  function copyFiles(paths: string[]) {
+    void attempt(
+      () => copyCaptureFiles(paths),
+      "Could not copy the files",
+      paths.length === 1 ? "File copied" : `${paths.length} files copied`,
+    )
+  }
+
+  function copy(paths: string[]) {
+    if (paths.length === 1 && paths[0]) copyImage(paths[0])
+    else copyFiles(paths)
+  }
+
+  function reveal(paths: string[]) {
+    void attempt(() => revealCaptures(paths), "Could not open the folder")
+  }
+
+  function openFolder() {
+    void attempt(openSaveFolder, "Could not open the folder")
+  }
+
+  /** One file going to the Recycle Bin needs no question; several, or a permanent delete, do. */
+  function requestDelete(paths: string[]) {
+    if (paths.length === 0) return
+    if (DELETES_TO_RECYCLE_BIN && paths.length === 1) {
+      void remove(paths)
+      return
+    }
+    setConfirming(paths)
+    setConfirmOpen(true)
+  }
+
+  async function remove(paths: string[]) {
+    if (deletingRef.current) return
+    deletingRef.current = true
+    try {
+      const outcome = await deleteCaptures(paths)
+      const failed = new Set(outcome.failed)
+      const gone = new Set(paths.filter((path) => !failed.has(path)))
+      // The capture to continue with: the next one that is left, else the one before.
+      const start = visible.findIndex((item) => gone.has(item.path))
+      const successor =
+        visible.slice(start).find((item) => !gone.has(item.path)) ?? visible[start - 1]
+
+      flushSync(() => {
+        setItems((current) => current.filter((item) => !gone.has(item.path)))
+        setSelection((current) => new Set([...current].filter((path) => !gone.has(path))))
+        setPreviewPath((current) =>
+          current && gone.has(current) ? (successor?.path ?? null) : current,
+        )
+        if (successor) setFocusedPath(successor.path)
+      })
+      if (successor && !document.querySelector(OPEN_LAYER)) focusCapture(successor.path)
+      if (outcome.deleted > 0) {
+        toast.success(
+          DELETES_TO_RECYCLE_BIN
+            ? `Moved ${countLabel(outcome.deleted)} to the Recycle Bin`
+            : `Deleted ${countLabel(outcome.deleted)}`,
+        )
+      }
+      if (outcome.failed.length > 0) {
+        toast.error(`Could not delete ${countLabel(outcome.failed.length)}`, {
+          description: outcome.error,
+        })
+      }
+    } catch (error) {
+      toast.error(errorMessage(error, "Could not delete"))
+    } finally {
+      deletingRef.current = false
+    }
+  }
+
+  function onRenamed(from: string, to: string) {
+    setSelection((current) => new Set([...current].map((path) => (path === from ? to : path))))
+    setFocusedPath(to)
+    toast.success("Renamed")
+    void refresh()
+  }
+
+  function activate(path: string, event: MouseEvent) {
+    if (event.shiftKey) toggle(path, true)
+    else if (event.ctrlKey || event.metaKey || selecting) toggle(path, false)
+    else {
+      anchorRef.current = path
+      edit(path)
+    }
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.defaultPrevented || document.querySelector(OPEN_LAYER)) return
+    const mod = event.ctrlKey || event.metaKey
+    const key = event.key
+    const letter = key.toLowerCase()
+    const handled = () => event.preventDefault()
+
+    if (key === "F5") {
+      handled()
+      void refresh()
+      return
+    }
+    if (mod && letter === "f") {
+      handled()
+      searchRef.current?.focus()
+      searchRef.current?.select()
+      return
+    }
+
+    const target = event.target instanceof HTMLElement ? event.target : null
+    if (target?.closest("input, textarea, [contenteditable]")) return
+    const focused = target?.closest<HTMLElement>("[data-capture]")?.dataset.capture
+    const targets = selecting ? selected.map((item) => item.path) : focused ? [focused] : []
+
+    if (mod && letter === "a") {
+      handled()
+      selectAll()
+    } else if (mod && letter === "c" && targets.length > 0) {
+      handled()
+      copy(targets)
+    } else if (key === "Escape" && selecting) {
+      handled()
+      select([])
+    } else if (key === "Delete" && !event.repeat && targets.length > 0) {
+      handled()
+      requestDelete(targets)
+    } else if (key === "F2" && targets.length === 1) {
+      handled()
+      setRenaming(items.find((item) => item.path === targets[0]) ?? null)
+    } else if (key === " " && focused) {
+      handled()
+      if (event.repeat) return
+      if (mod || event.shiftKey) toggle(focused, event.shiftKey)
+      else setPreviewPath(focused)
+    } else if (/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(key) && focused) {
+      handled()
+      const next = neighbor(focused, key)
+      if (!next) return
+      focusCapture(next)
+      if (event.shiftKey) {
+        if (!selecting) anchorRef.current = focused
+        toggle(next, true)
+      }
+    }
+  }
+
+  // The latest handlers, behind identities that never change: cards stay memoized and the
+  // window listener is only added once.
+  const latest = useRef({ activate, toggle, requestDelete, onKeyDown })
+  useEffect(() => {
+    latest.current = { activate, toggle, requestDelete, onKeyDown }
+  })
+  const actions = useMemo<CardActions>(
+    () => ({
+      onActivate: (path, event) => latest.current.activate(path, event),
+      onToggle: (path, range) => latest.current.toggle(path, range),
+      onPreview: setPreviewPath,
+      onDelete: (path) => latest.current.requestDelete([path]),
+      onFocusItem: setFocusedPath,
+    }),
+    [],
+  )
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => latest.current.onKeyDown(event)
+    window.addEventListener("keydown", listener)
+    return () => window.removeEventListener("keydown", listener)
+  }, [])
+
+  const totalBytes = visible.reduce((sum, item) => sum + item.sizeBytes, 0)
+  const filtered = hasFilters(filters)
 
   return (
-    <div className="flex flex-col gap-6 p-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="font-heading text-xl">Helvety Screen Tools</h1>
-        <p className="text-sm text-muted-foreground">
-          Left-click opens the editor. Right-click copies. The bin sends the file to the Recycle Bin.
-        </p>
+    <div className="flex min-h-svh flex-col gap-6 px-6 pb-6">
+      <header className="sticky top-0 z-20 -mx-6 flex flex-col gap-4 border-b bg-background px-6 pt-6 pb-4">
+        {selecting ? (
+          <SelectionBar
+            selected={selected}
+            allSelected={selected.length === visible.length}
+            onSelectAll={selectAll}
+            onCopy={() => copy(selected.map((item) => item.path))}
+            onReveal={() => reveal(selected.map((item) => item.path))}
+            onDelete={() => requestDelete(selected.map((item) => item.path))}
+            onClear={() => select([])}
+          />
+        ) : (
+          <div className="flex min-h-12 items-start justify-between gap-4">
+            <div className="flex flex-col gap-1">
+              <h1 className="font-heading text-xl">Captures</h1>
+              <p className="text-sm text-muted-foreground tabular-nums">
+                {loading
+                  ? "Loading…"
+                  : `${filtered ? `${visible.length} of ` : ""}${countLabel(items.length)} · ${formatBytes(totalBytes)}`}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Refresh"
+                title="Refresh (F5)"
+                onClick={() => void refresh()}
+              >
+                <RefreshCwIcon />
+              </Button>
+              <Button variant="outline" onClick={openFolder}>
+                <FolderOpenIcon data-icon="inline-start" />
+                Open folder
+              </Button>
+            </div>
+          </div>
+        )}
+        <GalleryToolbar
+          searchRef={searchRef}
+          filters={filters}
+          onFiltersChange={(patch) => setFilters((current) => ({ ...current, ...patch }))}
+          prefs={prefs}
+          onPrefsChange={changePrefs}
+        />
       </header>
       {!listenersEnabled ? (
         <Alert>
@@ -97,7 +479,7 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
         </Alert>
       ) : null}
       {loading ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+        <div className={LAYOUTS.grid}>
           {Array.from({ length: 8 }, (_, index) => (
             <Skeleton key={index} className="aspect-video rounded-xl" />
           ))}
@@ -116,146 +498,178 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
           </EmptyHeader>
         </Empty>
       ) : null}
-      {grouped.map((group) => (
-        <section key={group.section} className="flex flex-col gap-3">
-          <h2 className="text-sm font-medium text-muted-foreground">
-            {SECTION_LABELS[group.section]}
-          </h2>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-            {group.items.map((item) => (
-              <GalleryCard
-                key={item.path}
-                item={item}
-                onDeleted={() => void refresh()}
-              />
-            ))}
-          </div>
-        </section>
-      ))}
-    </div>
-  )
-}
+      {items.length > 0 && visible.length === 0 ? (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <SearchXIcon />
+            </EmptyMedia>
+            <EmptyTitle>No matching captures</EmptyTitle>
+            <EmptyDescription>Nothing matches the search and filters.</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="outline" onClick={() => setFilters(NO_FILTERS)}>
+              Clear filters
+            </Button>
+          </EmptyContent>
+        </Empty>
+      ) : null}
 
-function useInView<T extends HTMLElement>(rootMargin = "600px") {
-  const ref = useRef<T | null>(null)
-  const [inView, setInView] = useState(false)
-
-  useEffect(() => {
-    if (inView) {
-      return
-    }
-    const element = ref.current
-    if (!element || typeof IntersectionObserver === "undefined") {
-      setInView(true)
-      return
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setInView(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [inView, rootMargin])
-
-  return { ref, inView }
-}
-
-function GalleryCard({
-  item,
-  onDeleted,
-}: {
-  item: GalleryItem
-  onDeleted: () => void
-}) {
-  const [thumb, setThumb] = useState<string | null>(null)
-  const { ref, inView } = useInView<HTMLButtonElement>()
-
-  useEffect(() => {
-    if (!inView) {
-      return
-    }
-    let cancelled = false
-    void captureThumbnail(item.path)
-      .then((url) => {
-        if (!cancelled) {
-          setThumb(url)
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setThumb(null)
-        }
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [inView, item.path])
-
-  async function onCopy() {
-    await copyImageFile(item.path)
-    toast.success("Copied to clipboard")
-  }
-
-  async function onDelete() {
-    await deleteCapture(item.path)
-    toast.success("Moved to Recycle Bin")
-    onDeleted()
-  }
-
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger>
-        <button
-          ref={ref}
-          type="button"
-          onClick={() => void openEditor(item.path)}
-          className="group flex flex-col overflow-hidden rounded-xl bg-card text-left ring-1 ring-foreground/10 transition-colors hover:bg-muted/40"
-        >
-          <div className="aspect-video bg-muted">
-            {thumb ? (
-              <img src={thumb} alt="" className="size-full object-cover" />
+      {visible.length > 0 ? (
+        <ContextMenu>
+          <ContextMenuTrigger
+            className="flex flex-1 flex-col gap-6"
+            onContextMenuCapture={(event) => {
+              const path = (event.target as HTMLElement).closest<HTMLElement>("[data-capture]")
+                ?.dataset.capture
+              const inSelection = selected.some((item) => item.path === path)
+              setMenuPaths(inSelection ? selected.map((item) => item.path) : path ? [path] : [])
+            }}
+          >
+            {groups.map((group) => {
+              const count = group.items.filter((item) => selection.has(item.path)).length
+              const all = count === group.items.length
+              return (
+                <section key={group.id} aria-label={group.label} className="flex flex-col gap-3">
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      checked={all}
+                      indeterminate={count > 0 && !all}
+                      aria-label={`Select all in ${group.label}`}
+                      onCheckedChange={() => toggleGroup(group.items, !all)}
+                    />
+                    <h2 className="text-sm font-medium text-muted-foreground">
+                      {group.label}
+                      <span className="font-normal tabular-nums"> · {group.items.length}</span>
+                    </h2>
+                  </div>
+                  <div role="list" className={LAYOUTS[prefs.view]}>
+                    {group.items.map((item) => (
+                      <GalleryCard
+                        key={item.path}
+                        item={item}
+                        view={prefs.view}
+                        selected={selection.has(item.path)}
+                        selecting={selecting}
+                        tabStop={item.path === tabStop}
+                        actions={actions}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )
+            })}
+            <p className={cn("text-xs text-muted-foreground", selecting && "invisible")}>
+              Click to edit, {MOD_KEY}click or Shift+click to select, Space to preview, Del to
+              delete.
+            </p>
+          </ContextMenuTrigger>
+          <ContextMenuContent className="min-w-56">
+            {menuPaths.length === 0 ? (
+              <ContextMenuGroup>
+                <ContextMenuItem onClick={openFolder}>
+                  <FolderOpenIcon />
+                  Open folder
+                </ContextMenuItem>
+                <ContextMenuItem onClick={selectAll}>
+                  <ListChecksIcon />
+                  Select all
+                  <ContextMenuShortcut>{MOD_KEY}A</ContextMenuShortcut>
+                </ContextMenuItem>
+                <ContextMenuItem onClick={() => void refresh()}>
+                  <RefreshCwIcon />
+                  Refresh
+                  <ContextMenuShortcut>F5</ContextMenuShortcut>
+                </ContextMenuItem>
+              </ContextMenuGroup>
             ) : (
-              <Skeleton className="size-full rounded-none" />
+              <>
+                <ContextMenuGroup>
+                  {menuItem ? (
+                    <>
+                      <ContextMenuItem onClick={() => edit(menuItem.path)}>
+                        <PencilIcon />
+                        Open in editor
+                      </ContextMenuItem>
+                      <ContextMenuItem onClick={() => setPreviewPath(menuItem.path)}>
+                        <ExpandIcon />
+                        Preview
+                        <ContextMenuShortcut>Space</ContextMenuShortcut>
+                      </ContextMenuItem>
+                      <ContextMenuItem onClick={() => copyImage(menuItem.path)}>
+                        <CopyIcon />
+                        Copy image
+                        <ContextMenuShortcut>{MOD_KEY}C</ContextMenuShortcut>
+                      </ContextMenuItem>
+                    </>
+                  ) : null}
+                  <ContextMenuItem onClick={() => copyFiles(menuPaths)}>
+                    <FilesIcon />
+                    {menuItem ? "Copy file" : `Copy ${menuPaths.length} files`}
+                  </ContextMenuItem>
+                  <ContextMenuItem onClick={() => reveal(menuPaths)}>
+                    <FolderSearchIcon />
+                    Show in folder
+                  </ContextMenuItem>
+                  {menuItem ? (
+                    <ContextMenuItem onClick={() => setRenaming(menuItem)}>
+                      <TextCursorInputIcon />
+                      Rename
+                      <ContextMenuShortcut>F2</ContextMenuShortcut>
+                    </ContextMenuItem>
+                  ) : null}
+                </ContextMenuGroup>
+                <ContextMenuSeparator />
+                <ContextMenuGroup>
+                  <ContextMenuItem variant="destructive" onClick={() => requestDelete(menuPaths)}>
+                    <Trash2Icon />
+                    {menuItem ? "Delete" : `Delete ${menuPaths.length} captures`}
+                    <ContextMenuShortcut>Del</ContextMenuShortcut>
+                  </ContextMenuItem>
+                </ContextMenuGroup>
+              </>
             )}
-          </div>
-          <div className="flex items-start justify-between gap-2 p-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm">{item.modifiedDisplay}</p>
-              <p className="text-xs text-muted-foreground">{item.relativeAge}</p>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Delete capture"
-              onClick={(event) => {
-                event.stopPropagation()
-                void onDelete()
+          </ContextMenuContent>
+        </ContextMenu>
+      ) : null}
+
+      <CapturePreview
+        items={visible}
+        path={previewPath}
+        onPathChange={setPreviewPath}
+        onEdit={(path) => {
+          setPreviewPath(null)
+          edit(path)
+        }}
+        onCopy={copyImage}
+        onReveal={(path) => reveal([path])}
+        onDelete={(path) => requestDelete([path])}
+      />
+      <RenameDialog item={renaming} onClose={() => setRenaming(null)} onRenamed={onRenamed} />
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {countLabel(confirming.length)}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {DELETES_TO_RECYCLE_BIN
+                ? "They go to the Recycle Bin, where you can restore them."
+                : "This is permanent and cannot be undone."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                setConfirmOpen(false)
+                void remove(confirming)
               }}
             >
-              <Trash2Icon />
-            </Button>
-          </div>
-        </button>
-      </ContextMenuTrigger>
-      <ContextMenuContent>
-        <ContextMenuGroup>
-          <ContextMenuItem onClick={() => void openEditor(item.path)}>
-            Open in editor
-          </ContextMenuItem>
-          <ContextMenuItem onClick={() => void onCopy()}>
-            <CopyIcon data-icon="inline-start" />
-            Copy image
-          </ContextMenuItem>
-          <ContextMenuItem variant="destructive" onClick={() => void onDelete()}>
-            Delete
-          </ContextMenuItem>
-        </ContextMenuGroup>
-      </ContextMenuContent>
-    </ContextMenu>
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   )
 }

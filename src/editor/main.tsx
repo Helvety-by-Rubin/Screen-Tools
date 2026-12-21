@@ -3,8 +3,25 @@ import ReactDOM from "react-dom/client"
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow"
 import { toast } from "sonner"
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Toaster } from "@/components/ui/sonner"
-import { copyText, getSettings, loadEditorImage, saveEditorExport, saveSettings } from "@/lib/api"
+import {
+  copyText,
+  errorMessage,
+  getSettings,
+  loadEditorImage,
+  saveEditorExport,
+  saveSettings,
+} from "@/lib/api"
 import type { AppSettings, EditorUiSettings, Rect } from "@/lib/types"
 import "@/index.css"
 
@@ -76,7 +93,20 @@ type PointerInteraction =
       origin: Rect
       handle: Extract<ActiveHandle, { kind: "crop" }>["handle"]
       start: Point
+      moved: boolean
     }
+
+/** Everything undo restores and an export contains. */
+type EditorSnapshot = {
+  layers: Layer[]
+  crop: Rect | null
+  scale: number
+}
+
+const INITIAL_SNAPSHOT: EditorSnapshot = { layers: [], crop: null, scale: 100 }
+
+/** Scale changes closer together than this share one undo step (slider drags). */
+const SCALE_UNDO_WINDOW_MS = 800
 
 const REFERENCE_LONG_EDGE = 1920
 
@@ -302,22 +332,21 @@ function EditorApp() {
   const [base, setBase] = useState<BaseImage | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
-  const [layers, setLayers] = useState<Layer[]>([])
-  const [history, setHistory] = useState<Layer[][]>([[]])
-  const [historyIndex, setHistoryIndex] = useState(0)
+  const [snapshot, setSnapshot] = useState<EditorSnapshot>(INITIAL_SNAPSHOT)
+  const { layers, crop, scale } = snapshot
+  const [history, setHistory] = useState({ entries: [INITIAL_SNAPSHOT], index: 0 })
 
   const [tool, setTool] = useState<EditorTool>("canvas")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [editingTextId, setEditingTextId] = useState<string | null>(null)
 
-  const [crop, setCrop] = useState<Rect | null>(null)
   const [cropAspect, setCropAspect] = useState<CropAspectPreset>("free")
 
-  const [scale, setScale] = useState(100)
   const [estimatedBytes, setEstimatedBytes] = useState<number | null>(null)
   const [estimatingBytes, setEstimatingBytes] = useState(false)
   const [isFittingSize, setIsFittingSize] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [confirmClose, setConfirmClose] = useState(false)
 
   const [sampledColor, setSampledColor] = useState<SampledColor | null>(null)
   const [sampledHistory, setSampledHistory] = useState<SampledColor[]>([])
@@ -333,13 +362,12 @@ function EditorApp() {
   const viewportRef = useRef<HTMLDivElement>(null)
   const composedBaseRef = useRef<HTMLCanvasElement | null>(null)
   const interactionRef = useRef<PointerInteraction | null>(null)
-  const layersRef = useRef<Layer[]>(layers)
+  const snapshotRef = useRef(snapshot)
+  const historyRef = useRef(history)
+  const lastScaleCommitRef = useRef(0)
+  const savedSnapshotRef = useRef(INITIAL_SNAPSHOT)
   const pendingSettingsTimerRef = useRef<number | null>(null)
   const estimateGenRef = useRef(0)
-
-  useEffect(() => {
-    layersRef.current = layers
-  }, [layers])
 
   const editorSettings = appSettings?.editor ?? null
 
@@ -411,30 +439,59 @@ function EditorApp() {
   // History (Undo / Redo)
   // ---------------------------------------------------------------------------
 
-  const commitLayers = useCallback((next: Layer[]) => {
-    setHistory((prev) => {
-      const sliced = prev.slice(0, historyIndex + 1)
-      return [...sliced, next]
-    })
-    setHistoryIndex((idx) => idx + 1)
-    setLayers(next)
-  }, [historyIndex])
+  const showSnapshot = useCallback((next: EditorSnapshot) => {
+    snapshotRef.current = next
+    setSnapshot(next)
+  }, [])
 
-  const undo = useCallback(() => {
-    if (historyIndex <= 0) return
-    const nextIdx = historyIndex - 1
-    setHistoryIndex(nextIdx)
-    setLayers(history[nextIdx] ?? [])
-    setEditingTextId(null)
-  }, [history, historyIndex])
+  /** Shows a change without an undo step, e.g. while a drag is in progress. */
+  const previewChange = useCallback(
+    (patch: Partial<EditorSnapshot>) => showSnapshot({ ...snapshotRef.current, ...patch }),
+    [showSnapshot],
+  )
 
-  const redo = useCallback(() => {
-    if (historyIndex >= history.length - 1) return
-    const nextIdx = historyIndex + 1
-    setHistoryIndex(nextIdx)
-    setLayers(history[nextIdx] ?? [])
-    setEditingTextId(null)
-  }, [history, historyIndex])
+  const commitChange = useCallback(
+    (patch: Partial<EditorSnapshot>, replaceLast = false) => {
+      const next = { ...snapshotRef.current, ...patch }
+      const { entries, index } = historyRef.current
+      const kept = entries.slice(0, replaceLast ? index : index + 1)
+      historyRef.current = { entries: [...kept, next], index: kept.length }
+      lastScaleCommitRef.current = 0
+      setHistory(historyRef.current)
+      showSnapshot(next)
+    },
+    [showSnapshot],
+  )
+
+  const commitLayers = useCallback((next: Layer[]) => commitChange({ layers: next }), [commitChange])
+
+  const commitScale = useCallback(
+    (next: number) => {
+      if (next === snapshotRef.current.scale) return
+      const now = performance.now()
+      const last = lastScaleCommitRef.current
+      commitChange({ scale: next }, last > 0 && now - last < SCALE_UNDO_WINDOW_MS)
+      lastScaleCommitRef.current = now
+    },
+    [commitChange],
+  )
+
+  const stepHistory = useCallback(
+    (delta: -1 | 1) => {
+      const { entries, index } = historyRef.current
+      const target = entries[index + delta]
+      if (!target) return
+      historyRef.current = { entries, index: index + delta }
+      lastScaleCommitRef.current = 0
+      setHistory(historyRef.current)
+      showSnapshot(target)
+      setEditingTextId(null)
+    },
+    [showSnapshot],
+  )
+
+  const undo = useCallback(() => stepHistory(-1), [stepHistory])
+  const redo = useCallback(() => stepHistory(1), [stepHistory])
 
   // ---------------------------------------------------------------------------
   // Layer operations
@@ -456,7 +513,7 @@ function EditorApp() {
 
   const deleteLayer = useCallback(
     (id: string) => {
-      commitLayers(layersRef.current.filter((layer) => layer.id !== id))
+      commitLayers(snapshotRef.current.layers.filter((layer) => layer.id !== id))
       if (selectedId === id) setSelectedId(null)
       if (editingTextId === id) setEditingTextId(null)
     },
@@ -466,7 +523,7 @@ function EditorApp() {
   const toggleLayerVisibility = useCallback(
     (id: string) => {
       commitLayers(
-        layersRef.current.map((layer) =>
+        snapshotRef.current.layers.map((layer) =>
           layer.id === id ? { ...layer, visible: !layer.visible } : layer,
         ),
       )
@@ -476,7 +533,7 @@ function EditorApp() {
 
   const moveLayerOrder = useCallback(
     (id: string, delta: number) => {
-      const current = layersRef.current
+      const current = snapshotRef.current.layers
       const index = current.findIndex((layer) => layer.id === id)
       const target = index + delta
       if (index < 0 || target < 0 || target >= current.length) return
@@ -492,11 +549,11 @@ function EditorApp() {
   const duplicateLayer = useCallback(
     (id: string) => {
       if (!base) return
-      const source = layersRef.current.find((layer) => layer.id === id)
+      const source = snapshotRef.current.layers.find((layer) => layer.id === id)
       if (!source) return
       const shifted = translateLayer(source, 20, 20, base.width, base.height)
       const clone: Layer = { ...shifted, id: newId(), visible: true }
-      commitLayers([...layersRef.current, clone])
+      commitLayers([...snapshotRef.current.layers, clone])
       setSelectedId(clone.id)
     },
     [base, commitLayers],
@@ -505,22 +562,22 @@ function EditorApp() {
   const updateSelectedLayer = useCallback(
     (updater: (layer: Layer) => Layer, commit = true) => {
       if (!selectedId) return
-      const next = layersRef.current.map((layer) =>
+      const next = snapshotRef.current.layers.map((layer) =>
         layer.id === selectedId ? updater(layer) : layer,
       )
       if (commit) {
         commitLayers(next)
       } else {
-        setLayers(next)
+        previewChange({ layers: next })
       }
     },
-    [commitLayers, selectedId],
+    [commitLayers, previewChange, selectedId],
   )
 
   const straightenArrow = useCallback(
     (id: string) => {
       commitLayers(
-        layersRef.current.map((layer) => {
+        snapshotRef.current.layers.map((layer) => {
           if (layer.id !== id || layer.type !== "arrow") return layer
           const mid = arrowChordMid(layer)
           return { ...layer, midX: mid.x, midY: mid.y }
@@ -531,18 +588,17 @@ function EditorApp() {
   )
 
   const clearAllAnnotations = useCallback(() => {
-    if (layersRef.current.length > 0) {
-      commitLayers([])
+    if (snapshotRef.current.layers.length > 0 || snapshotRef.current.crop) {
+      commitChange({ layers: [], crop: null })
     }
     setSelectedId(null)
     setEditingTextId(null)
-    setCrop(null)
-  }, [commitLayers])
+  }, [commitChange])
 
   const commitText = useCallback(
     (id: string, text: string) => {
       setEditingTextId(null)
-      const layer = layersRef.current.find((item) => item.id === id)
+      const layer = snapshotRef.current.layers.find((item) => item.id === id)
       if (!layer || layer.type !== "text") return
       if (!text.trim()) {
         deleteLayer(id)
@@ -550,7 +606,7 @@ function EditorApp() {
       }
       if (text === layer.text) return
       commitLayers(
-        layersRef.current.map((item) =>
+        snapshotRef.current.layers.map((item) =>
           item.id === id && item.type === "text" ? { ...item, text } : item,
         ),
       )
@@ -734,7 +790,7 @@ function EditorApp() {
   const buildExportCanvas = useCallback(
     (targetScale: number): HTMLCanvasElement | null => {
       if (!base) return null
-      const composedBase = renderComposedBase(base.element, base.width, base.height, layersRef.current, {
+      const composedBase = renderComposedBase(base.element, base.width, base.height, snapshotRef.current.layers, {
         blurInvert: editorSettings?.blurInvertMode ?? false,
         highlightDimPercent: editorSettings?.highlightDimPercent ?? 35,
         highlightInvert: editorSettings?.highlightInvertMode ?? false,
@@ -746,7 +802,7 @@ function EditorApp() {
       const flatCtx = flat.getContext("2d")
       if (!flatCtx) return null
       flatCtx.drawImage(composedBase, 0, 0)
-      renderVectorLayers(flatCtx, layersRef.current, composedBase, null)
+      renderVectorLayers(flatCtx, snapshotRef.current.layers, composedBase, null)
 
       const sx = crop?.x ?? 0
       const sy = crop?.y ?? 0
@@ -823,11 +879,11 @@ function EditorApp() {
         if (bestBytes === null) {
           const minOut = buildExportCanvas(10)
           const minBlob = minOut ? await canvasToPngBlob(minOut) : null
-          setScale(10)
+          commitScale(10)
           setEstimatedBytes(minBlob?.size ?? null)
           toast.info("Even at 10% scale, the PNG is larger than the target size.")
         } else {
-          setScale(bestScale)
+          commitScale(bestScale)
           setEstimatedBytes(bestBytes)
           toast.success(`Fitted to ${bestScale}% (${Math.round(bestBytes / 1024)} KB)`)
         }
@@ -835,7 +891,7 @@ function EditorApp() {
         setIsFittingSize(false)
       }
     },
-    [base, buildExportCanvas, isFittingSize],
+    [base, buildExportCanvas, commitScale, isFittingSize],
   )
 
   const flattenAndSave = useCallback(
@@ -849,11 +905,17 @@ function EditorApp() {
           return
         }
         const dataUrl = out.toDataURL("image/png")
+        const exported = snapshotRef.current
         const output = await saveEditorExport(path, dataUrl, suffixFor(crop, scale), copy)
-        toast.success(copy ? `Saved & copied ${output}` : `Saved ${output}`)
+        savedSnapshotRef.current = exported
+        if (copy && !output.copied) {
+          toast.warning(`Saved ${output.path}, but could not copy it to the clipboard`)
+          return
+        }
+        toast.success(copy ? `Saved & copied ${output.path}` : `Saved ${output.path}`)
         await getCurrentWebviewWindow().close()
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Could not save the image")
+        toast.error(errorMessage(error, "Could not save the image"))
       } finally {
         setIsSaving(false)
       }
@@ -862,11 +924,29 @@ function EditorApp() {
   )
 
   // ---------------------------------------------------------------------------
+  // Unsaved changes: ask before the window closes
+  // ---------------------------------------------------------------------------
+
+  useEffect(() => {
+    const unlisten = getCurrentWebviewWindow().onCloseRequested((event) => {
+      const current = snapshotRef.current
+      const unchanged = current.layers.length === 0 && !current.crop && current.scale === 100
+      if (unchanged || current === savedSnapshotRef.current) return
+      event.preventDefault()
+      setConfirmClose(true)
+    })
+    return () => {
+      void unlisten.then((stop) => stop())
+    }
+  }, [])
+
+  // ---------------------------------------------------------------------------
   // Keyboard shortcuts
   // ---------------------------------------------------------------------------
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (confirmClose) return
       const target = event.target
       const inInput =
         target instanceof HTMLInputElement ||
@@ -989,6 +1069,7 @@ function EditorApp() {
     }
   }, [
     base,
+    confirmClose,
     deleteLayer,
     duplicateLayer,
     flattenAndSave,
@@ -1028,7 +1109,7 @@ function EditorApp() {
     if (!tCtx) return null
     tCtx.translate(-px, -py)
     tCtx.drawImage(composedBase, 0, 0)
-    renderVectorLayers(tCtx, layersRef.current, composedBase, null)
+    renderVectorLayers(tCtx, snapshotRef.current.layers, composedBase, null)
     const data = tCtx.getImageData(0, 0, 1, 1).data
     const r = data[0] ?? 0
     const g = data[1] ?? 0
@@ -1095,6 +1176,7 @@ function EditorApp() {
             origin: crop,
             handle: cropHandle,
             start: point,
+            moved: false,
           }
           event.currentTarget.setPointerCapture(event.pointerId)
           return
@@ -1137,6 +1219,7 @@ function EditorApp() {
             origin: crop,
             handle: cropHandle,
             start: point,
+            moved: false,
           }
           event.currentTarget.setPointerCapture(event.pointerId)
           return
@@ -1144,7 +1227,7 @@ function EditorApp() {
       }
 
       // 3. Hit-test topmost visible layer
-      const hit = [...layersRef.current]
+      const hit = [...snapshotRef.current.layers]
         .reverse()
         .find((layer) => hitTestLayer(layer, point.x, point.y, displayScale))
 
@@ -1209,7 +1292,7 @@ function EditorApp() {
             return
           }
         }
-        const hit = [...layersRef.current]
+        const hit = [...snapshotRef.current.layers]
           .reverse()
           .find((l) => hitTestLayer(l, point.x, point.y, displayScale))
         setCursorStyle(hit ? "move" : "default")
@@ -1248,9 +1331,11 @@ function EditorApp() {
         base.height,
         interaction.magnifierPart,
       )
-      setLayers(
-        layersRef.current.map((layer) => (layer.id === interaction.layerId ? movedLayer : layer)),
-      )
+      previewChange({
+        layers: snapshotRef.current.layers.map((layer) =>
+          layer.id === interaction.layerId ? movedLayer : layer,
+        ),
+      })
       return
     }
 
@@ -1264,9 +1349,11 @@ function EditorApp() {
         base.width,
         base.height,
       )
-      setLayers(
-        layersRef.current.map((layer) => (layer.id === interaction.layerId ? resized : layer)),
-      )
+      previewChange({
+        layers: snapshotRef.current.layers.map((layer) =>
+          layer.id === interaction.layerId ? resized : layer,
+        ),
+      })
       return
     }
 
@@ -1282,7 +1369,8 @@ function EditorApp() {
         base.height,
         cropAspect === "1:1",
       )
-      setCrop(nextCrop)
+      interaction.moved = true
+      previewChange({ crop: nextCrop })
       return
     }
 
@@ -1332,14 +1420,14 @@ function EditorApp() {
       return
     }
 
-    if (interaction.kind === "move" || interaction.kind === "resize-layer") {
+    if (
+      interaction.kind === "move" ||
+      interaction.kind === "resize-layer" ||
+      interaction.kind === "resize-crop"
+    ) {
       if (interaction.moved) {
-        commitLayers(layersRef.current)
+        commitChange({})
       }
-      return
-    }
-
-    if (interaction.kind === "resize-crop") {
       return
     }
 
@@ -1348,7 +1436,7 @@ function EditorApp() {
       if (interaction.tool === "crop") {
         const nextCrop = buildCropRect(interaction.start, end, cropAspect, base.width, base.height)
         if (nextCrop.width >= EDITOR_LIMITS.minDragSize && nextCrop.height >= EDITOR_LIMITS.minDragSize) {
-          setCrop(nextCrop)
+          commitChange({ crop: nextCrop })
         }
         return
       }
@@ -1367,7 +1455,7 @@ function EditorApp() {
         base.height,
       )
       if (layer) {
-        commitLayers([...layersRef.current, layer])
+        commitLayers([...snapshotRef.current.layers, layer])
         setSelectedId(layer.id)
         setTool("canvas")
         if (layer.type === "text") {
@@ -1381,7 +1469,7 @@ function EditorApp() {
     if (!base) return
     const point = toImagePoint(event)
     const displayScale = display?.scale ?? 1
-    const hit = [...layersRef.current]
+    const hit = [...snapshotRef.current.layers]
       .reverse()
       .find((layer) => layer.type === "text" && hitTestLayer(layer, point.x, point.y, displayScale))
     if (hit) {
@@ -1425,8 +1513,8 @@ function EditorApp() {
           setTool(nextTool)
           if (nextTool !== "canvas") setEditingTextId(null)
         }}
-        canUndo={historyIndex > 0}
-        canRedo={historyIndex < history.length - 1}
+        canUndo={history.index > 0}
+        canRedo={history.index < history.entries.length - 1}
         onUndo={undo}
         onRedo={redo}
         zoom={zoom}
@@ -1535,9 +1623,9 @@ function EditorApp() {
           crop={crop}
           cropAspect={cropAspect}
           onCropAspectChange={setCropAspect}
-          onClearCrop={() => setCrop(null)}
+          onClearCrop={() => commitChange({ crop: null })}
           scale={scale}
-          onScaleChange={setScale}
+          onScaleChange={commitScale}
           estimatedBytes={estimatedBytes}
           estimatingBytes={estimatingBytes}
           isFittingSize={isFittingSize}
@@ -1553,6 +1641,35 @@ function EditorApp() {
           isSaving={isSaving}
         />
       </div>
+
+      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Save your changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This image has unsaved edits. They are lost if you close without saving.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => void getCurrentWebviewWindow().destroy()}
+            >
+              Discard
+            </AlertDialogAction>
+            <AlertDialogAction
+              disabled={isSaving}
+              onClick={() => {
+                setConfirmClose(false)
+                void flattenAndSave(false)
+              }}
+            >
+              Save
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Toaster position="bottom-left" />
     </div>

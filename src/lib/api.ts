@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core"
 import type {
   AppSettings,
   ComposeResult,
+  DeleteOutcome,
   GalleryItem,
 } from "@/lib/types"
 
@@ -34,8 +35,24 @@ export function captureThumbnail(path: string) {
   return invoke<string>("capture_thumbnail", { path })
 }
 
-export function deleteCapture(path: string) {
-  return invoke<void>("delete_capture", { path })
+export function deleteCaptures(paths: string[]) {
+  return invoke<DeleteOutcome>("delete_captures", { paths })
+}
+
+export function renameCapture(path: string, name: string) {
+  return invoke<string>("rename_capture", { path, name })
+}
+
+export function openSaveFolder() {
+  return invoke<void>("open_save_folder")
+}
+
+export function revealCaptures(paths: string[]) {
+  return invoke<void>("reveal_captures", { paths })
+}
+
+export function copyCaptureFiles(paths: string[]) {
+  return invoke<void>("copy_capture_files", { paths })
 }
 
 export function copyImageFile(path: string) {
@@ -56,6 +73,12 @@ export function startHotkeyListen(kind: "screenshot" | "liveDraw") {
 
 export function cancelHotkeyListen() {
   return invoke<void>("cancel_hotkey_listen")
+}
+
+/** Tauri commands reject with a plain string, not an `Error`. */
+export function errorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error) return error.message
+  return typeof error === "string" && error ? error : fallback
 }
 
 export function overlayPollCancel() {
@@ -103,7 +126,7 @@ export function saveEditorExport(
   suffix: string,
   copy: boolean,
 ) {
-  return invoke<string>("save_editor_export", { path, dataUrl, suffix, copy })
+  return invoke<{ path: string; copied: boolean }>("save_editor_export", { path, dataUrl, suffix, copy })
 }
 
 export function appVersion() {

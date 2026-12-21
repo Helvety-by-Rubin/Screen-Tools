@@ -11,7 +11,7 @@ This is the supported Linux path:
 - Multi-monitor freeze capture via `xcap`
 - Always-on-top overlay windows
 - Window snap where `_NET_CLIENT_LIST` is available
-- Global chords depend on being able to listen to the keyboard (XGrabKey / evdev)
+- Global chords are not implemented yet; start a screenshot or Live Draw from the tray menu
 
 ## Wayland
 
@@ -19,7 +19,7 @@ Wayland compositors restrict what a regular app can do:
 
 - Screenshots usually go through `xdg-desktop-portal`, which is a picker rather than a silent virtual-desktop freeze
 - Other clients’ window bounds are often hidden, so snap-to-window may be empty
-- Global hotkeys need a compositor protocol or a portal; many desktops will not deliver them
+- Global hotkeys, once implemented, will need a compositor protocol or a portal
 - Transparent, always-on-top Live Draw overlays are compositor-specific
 
-If you are on Wayland and capture or hotkeys fail, try an X11 session, or launch the screenshot from the main window instead of a global chord.
+If you are on Wayland and capture fails, try an X11 session.

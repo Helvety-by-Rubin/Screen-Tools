@@ -8,13 +8,13 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 
 ## Features
 
-- **Screenshot:** global chord (default `Shift+S+S+S`) freezes every monitor, dims outside the selection, snaps to windows, and supports drag-region. Left-click saves, copies, and exits. Right-click saves and stays in the session. Esc or the same chord cancels.
+- **Screenshot:** global chord (default `Shift+S+S+S`, Windows only for now) freezes every monitor, dims outside the selection, snaps to windows, and supports drag-region. Left-click saves, copies, and exits. Right-click saves and stays in the session. Esc or the same chord cancels.
 - **Overlay chrome:** hue-shifting gradient border, dashed chase, and pulse. Intensity: Subtle / Balanced / Bold.
-- **Live Draw:** global chord (default `Shift+D+D+D`) opens a transparent overlay on the live desktop. Modifier-driven rectangle, arrow, line, circle, ellipse, freehand, and sparkle hold.
-- **Gallery:** PNG captures grouped Today / Yesterday / Last week / Older. Left-click opens the editor, right-click copies, delete goes to the Recycle Bin on Windows.
-- **Editor:** Select, Text, Arrow, Border, Highlight, Blur, Magnifier, Crop, Resize, and Color sampler; zoom, draggable layers, in-place text editing, undo/redo, and flattened PNG export.
+- **Live Draw:** global chord (default `Shift+D+D+D`, Windows only for now) opens a transparent overlay on the live desktop. Modifier-driven rectangle, arrow, line, circle, ellipse, freehand, and sparkle hold.
+- **Gallery:** PNG captures grouped Today / Yesterday / Last week / Older, in a grid, large grid, or list. Search, filter by date or type, and sort. Click opens the editor, Space previews at full size, right-click offers copy, rename, show in folder, and delete. Select several captures with Ctrl+click, Shift+click, Ctrl+A, or the checkboxes to copy or delete them together. Delete goes to the Recycle Bin on Windows and is permanent, after a confirmation, on macOS and Linux.
+- **Editor:** Select, Text, Arrow, Border, Highlight, Blur, Magnifier, Crop, Resize, and Color sampler; zoom, draggable layers, in-place text editing, undo/redo (including crop and resize), a prompt before closing with unsaved edits, and flattened PNG export.
 - **Window layout:** the app and editor open at 75% of the monitor, centered, and remember their size and position.
-- **Tray and startup:** close to tray, current-user autostart (no administrator rights), single instance.
+- **Tray and startup:** start a screenshot or Live Draw from the tray menu, close to tray, current-user autostart (no administrator rights), single instance.
 - **Portable mode:** if a `portable` file sits next to the executable, settings, logs, cache, and default captures go to `./data`.
 
 ## Install without admin
@@ -23,7 +23,7 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 | --- | --- | --- |
 | Portable ZIP | Windows | Extract anywhere and run `helvety-screen-tools.exe`. Uses the OS WebView2 runtime (included on current Windows 10/11). The ZIP includes a `portable` marker. |
 | NSIS installer | Windows | Per-user install under `%LOCALAPPDATA%`. Does not require Administrator. Silent install: `*-setup.exe /S`. |
-| DMG | macOS | Open or copy to `~/Applications`. Accessibility permission is required for global chords. |
+| DMG | macOS | Open or copy to `~/Applications`. Global chords are not available yet; start sessions from the tray menu. |
 | AppImage | Linux | `chmod +x` and run. No root. |
 
 Microsoft Store, Mac App Store, and Flathub are not published yet. In-repo icons, NSIS chrome, macOS privacy strings, and AppStream metadata are in place; listing and signing steps are in [branding/STORE.md](branding/STORE.md).
@@ -44,18 +44,18 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
 
 ## Linux and Wayland
 
-X11 supports freeze capture, overlay windows, and (where the compositor allows) global chords. On **Wayland**:
+Global chords are not implemented on Linux yet; start sessions from the tray menu. X11 supports freeze capture and overlay windows. On **Wayland**:
 
 - Screen capture uses the desktop portal; a silent “freeze the whole virtual desktop” may not be available.
 - Window snap from another client is often impossible.
-- Global hotkeys and always-on-top transparent overlays depend on the compositor.
+- Always-on-top transparent overlays depend on the compositor.
 
 Those gaps are known. X11 is the supported Linux path today. Details: [docs/linux.md](docs/linux.md).
 
 ## Platform permissions
 
 - **Windows:** low-level keyboard hook for chord hotkeys; no admin.
-- **macOS:** Accessibility for global chords; Screen Recording if the OS prompts for capture.
+- **macOS:** Screen Recording if the OS prompts for capture. Global chords are not available yet.
 - **Linux:** see Wayland notes above.
 
 ## Project layout

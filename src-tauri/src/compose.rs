@@ -14,6 +14,13 @@ pub struct ComposeResult {
     pub height: u32,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    pub path: String,
+    pub copied: bool,
+}
+
 pub fn load_image_preview(path: &str) -> AppResult<ComposeResult> {
     let image = image::open(path)?.to_rgba8();
     let png_bytes = if path.to_ascii_lowercase().ends_with(".png") {
