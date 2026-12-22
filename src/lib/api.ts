@@ -6,6 +6,7 @@ import type {
   DeleteOutcome,
   GalleryItem,
   LiveDrawBrush,
+  SessionKind,
   UpdateStatus,
 } from "@/lib/types"
 
@@ -69,12 +70,16 @@ export function openEditor(path: string) {
   return invoke<void>("open_editor", { path })
 }
 
-export function startHotkeyListen(kind: "screenshot" | "liveDraw") {
+export function startHotkeyListen(kind: SessionKind) {
   return invoke<void>("start_hotkey_listen", { kind })
 }
 
 export function cancelHotkeyListen() {
   return invoke<void>("cancel_hotkey_listen")
+}
+
+export function startSession(kind: SessionKind, minimizeApp: boolean) {
+  return invoke<void>("start_session", { kind, minimizeApp })
 }
 
 /** Tauri commands reject with a plain string, not an `Error`. */

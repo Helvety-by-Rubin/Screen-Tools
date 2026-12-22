@@ -9,6 +9,7 @@ mod geometry;
 mod hotkeys;
 mod livedraw;
 mod logging;
+mod main_window;
 mod notice;
 mod overlay;
 mod paths;
@@ -64,6 +65,7 @@ pub fn run() {
             commands::open_editor,
             commands::start_hotkey_listen,
             commands::cancel_hotkey_listen,
+            commands::start_session,
             commands::overlay_poll_cancel,
             commands::overlay_bootstrap,
             commands::overlay_pixels,

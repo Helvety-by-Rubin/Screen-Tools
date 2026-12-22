@@ -4,7 +4,7 @@ use crate::capture::{self, SelectionCommit};
 use crate::compose;
 use crate::error::AppResult;
 use crate::gallery::{self, DeleteOutcome, GalleryItem};
-use crate::hotkeys::{HotkeyService, HotkeySessionKind};
+use crate::hotkeys::{HotkeyService, HotkeySessionKind, emit_session};
 use crate::overlay::{self, ActiveOverlay};
 use crate::settings::{
     AppSettings, LiveDrawBrush, SettingsStore, ensure_save_folder_dir, resolve_save_folder,
@@ -171,6 +171,22 @@ pub fn start_hotkey_listen(hotkeys: State<HotkeyService>, kind: String) -> AppRe
 #[tauri::command]
 pub fn cancel_hotkey_listen(hotkeys: State<HotkeyService>) {
     hotkeys.cancel_listen();
+}
+
+/// Starts a session from the main window. Creates windows, so it must not run on the main thread.
+#[tauri::command(async)]
+pub fn start_session(app: AppHandle, kind: HotkeySessionKind, minimize_app: bool) -> AppResult<()> {
+    if app.state::<ActiveOverlay>().is_active() {
+        return Ok(());
+    }
+    if minimize_app {
+        crate::main_window::minimize(&app)?;
+    }
+    if !emit_session(&app, kind) && minimize_app {
+        // The main window shows why it failed.
+        crate::tray::show_main(&app);
+    }
+    Ok(())
 }
 
 #[tauri::command]

@@ -8,7 +8,7 @@ mod macos;
 mod windows_hook;
 
 use parking_lot::Mutex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 
@@ -18,7 +18,7 @@ use crate::settings::{AppSettings, SettingsStore};
 use chord::ChordBinding;
 use chord::ChordMatcher;
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum HotkeySessionKind {
     Screenshot,
@@ -118,19 +118,21 @@ impl HotkeyService {
     }
 }
 
-pub fn emit_session(app: &AppHandle, kind: HotkeySessionKind) {
-    match kind {
-        HotkeySessionKind::Screenshot => {
-            if let Err(error) = crate::capture::start_screenshot_session(app.clone()) {
-                log::error!("Screenshot session failed: {error}");
-                SessionNotice::Error(format!("Could not start the screenshot: {error}")).show(app);
-            }
-        }
-        HotkeySessionKind::LiveDraw => {
-            if let Err(error) = crate::livedraw::start_live_draw_session(app.clone()) {
-                log::error!("Live Draw session failed: {error}");
-                SessionNotice::Error(format!("Could not start Live Draw: {error}")).show(app);
-            }
-        }
+/// Starts a session and shows a failure in the main window. Returns whether it started.
+pub fn emit_session(app: &AppHandle, kind: HotkeySessionKind) -> bool {
+    let (name, result) = match kind {
+        HotkeySessionKind::Screenshot => (
+            "the screenshot",
+            crate::capture::start_screenshot_session(app.clone()),
+        ),
+        HotkeySessionKind::LiveDraw => (
+            "Live Draw",
+            crate::livedraw::start_live_draw_session(app.clone()),
+        ),
+    };
+    if let Err(error) = &result {
+        log::error!("{kind:?} session failed: {error}");
+        SessionNotice::Error(format!("Could not start {name}: {error}")).show(app);
     }
+    result.is_ok()
 }

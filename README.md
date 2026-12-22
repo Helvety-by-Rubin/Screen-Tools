@@ -14,6 +14,7 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 - **Gallery:** PNG captures grouped by day, week, and month, in a grid, large grid, or list. A timeline on the left jumps between periods, from today back through past years. Search, filter by date or type, and sort. Click opens the editor, Space previews at full size, right-click offers copy, rename, show in folder, and delete. Select several captures with Ctrl+click, Shift+click, Ctrl+A, or the checkboxes to copy or delete them together. Delete goes to the Recycle Bin on Windows and is permanent, after a confirmation, on macOS and Linux.
 - **Editor:** Select, Text, Arrow, Border, Highlight, Blur, Magnifier, Crop, Resize, and Color sampler; zoom, draggable layers, in-place text editing, undo/redo (including crop and resize), a prompt before closing with unsaved edits, and flattened PNG export as a new file or over the original.
 - **Window layout:** the app and editor open at 75% of the monitor up to a maximum size, centered, and remember their size and position.
+- **Start buttons:** start a screenshot or Live Draw from the sidebar. **Minimize** gets the app out of the way first, **Keep open** leaves it on screen, for example to capture it or draw on it.
 - **Tray and startup:** start a screenshot or Live Draw from the tray menu, close to tray, current-user autostart (on by default, can be turned off in Settings, no administrator rights), single instance.
 - **Updates:** checks GitHub for a new version after launch and every six hours, and shows a button in the sidebar when there is one. Click it to download, install, and restart. Nothing is downloaded or installed until you click, and automatic checks can be turned off in Settings. Portable copies link to the download page instead.
 - **Portable mode:** if a `portable` file sits next to the executable, settings, logs, cache, and default captures go to `./data`.
@@ -24,7 +25,7 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 | --- | --- | --- |
 | Portable ZIP | Windows | Extract anywhere and run `helvety-screen-tools.exe`. Uses the OS WebView2 runtime (included on current Windows 10/11). The ZIP includes a `portable` marker. |
 | NSIS installer | Windows | Per-user install under `%LOCALAPPDATA%`. Does not require Administrator. Silent install: `*-setup.exe /S`. |
-| DMG | macOS 12+, Apple Silicon | Not notarized yet, so macOS may ask you to confirm opening it. Open or copy to `~/Applications`. Global hotkeys are not available yet; start sessions from the tray menu. |
+| DMG | macOS 12+, Apple Silicon | Not notarized yet, so macOS may ask you to confirm opening it. Open or copy to `~/Applications`. Global hotkeys are not available yet; start sessions from the sidebar or tray menu. |
 | AppImage | Linux | `chmod +x` and run. No root. |
 
 Versions without the update button (0.4.0 and earlier) need one manual install to get it.
@@ -48,7 +49,7 @@ cd src-tauri && cargo fmt --check && cargo test && cargo clippy --all-targets --
 
 ## Linux and Wayland
 
-Global hotkeys and window snapping are not implemented on Linux yet; start sessions from the tray menu and drag a region. X11 supports freeze capture and overlay windows. On **Wayland**:
+Global hotkeys and window snapping are not implemented on Linux yet; start sessions from the sidebar or tray menu and drag a region. X11 supports freeze capture and overlay windows. On **Wayland**:
 
 - Screen capture uses the desktop portal; a silent “freeze the whole virtual desktop” may not be available.
 - Always-on-top transparent overlays depend on the compositor.

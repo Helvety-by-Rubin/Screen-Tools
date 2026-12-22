@@ -68,7 +68,7 @@ export function LiveDrawSettingsPage({ settings, onChange }: Props) {
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor="enabled">Use the Live Draw hotkey</FieldLabel>
-                <FieldDescription>When off, you can still start Live Draw from the tray menu.</FieldDescription>
+                <FieldDescription>When off, you can still start Live Draw from the sidebar or tray menu.</FieldDescription>
               </FieldContent>
               <Switch
                 id="enabled"

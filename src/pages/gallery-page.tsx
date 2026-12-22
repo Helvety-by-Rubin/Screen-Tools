@@ -511,7 +511,7 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
             </EmptyMedia>
             <EmptyTitle>No captures yet</EmptyTitle>
             <EmptyDescription>
-              Start a screenshot from the tray menu{HAS_GLOBAL_HOTKEYS ? " or with the screenshot hotkey" : ""} to
+              Start a screenshot from the sidebar{HAS_GLOBAL_HOTKEYS ? " or with the screenshot hotkey" : ""} to
               save a PNG into your captures folder.
             </EmptyDescription>
           </EmptyHeader>

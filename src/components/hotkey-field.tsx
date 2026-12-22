@@ -64,7 +64,7 @@ export function HotkeyField({ label, description, kind, value, onChange }: Props
     <Field>
       <FieldLabel>{label}</FieldLabel>
       <FieldDescription>
-        {HAS_GLOBAL_HOTKEYS ? description : "Not available on this platform yet. Use the tray menu instead."}
+        {HAS_GLOBAL_HOTKEYS ? description : "Not available on this platform yet. Use the sidebar or tray menu instead."}
       </FieldDescription>
       <FieldContent>
         <div className="flex items-center gap-2">

@@ -2,6 +2,8 @@ export type ScreenshotBorderIntensity = "subtle" | "balanced" | "bold"
 export type ScreenshotQualityMode = "fast" | "optimized" | "heavy"
 export type LiveDrawModifier = "shift" | "control" | "win" | "alt" | "none"
 
+export type SessionKind = "screenshot" | "liveDraw"
+
 export type HotkeySettings = {
   modifiers: number
   sequence: number[]
