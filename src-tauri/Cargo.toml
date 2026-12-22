@@ -1,6 +1,6 @@
 [package]
 name = "helvety-screen-tools"
-version = "0.5.1"
+version = "0.6.0"
 description = "Screen Tools — screenshot, Live Draw, and PNG editor"
 authors = ["Helvety by Rubin"]
 edition = "2024"
