@@ -7,11 +7,11 @@ import {
   FilesIcon,
   FolderOpenIcon,
   FolderSearchIcon,
+  FunnelXIcon,
   ImageIcon,
   ListChecksIcon,
   PencilIcon,
   RefreshCwIcon,
-  SearchXIcon,
   TextCursorInputIcon,
   Trash2Icon,
 } from "lucide-react"
@@ -166,7 +166,6 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
   const [headerHeight, setHeaderHeight] = useState(0)
 
   const headerRef = useRef<HTMLElement>(null)
-  const searchRef = useRef<HTMLInputElement>(null)
   const anchorRef = useRef<string | null>(null)
   const refreshIdRef = useRef(0)
   const deletingRef = useRef(false)
@@ -365,12 +364,6 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
       void refresh()
       return
     }
-    if (mod && letter === "f") {
-      handled()
-      searchRef.current?.focus()
-      searchRef.current?.select()
-      return
-    }
 
     const target = event.target instanceof HTMLElement ? event.target : null
     if (target?.closest("input, textarea, [contenteditable]")) return
@@ -478,7 +471,6 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
           </div>
         )}
         <GalleryToolbar
-          searchRef={searchRef}
           filters={filters}
           onFiltersChange={(patch) => setFilters((current) => ({ ...current, ...patch }))}
           prefs={prefs}
@@ -521,10 +513,10 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
         <Empty className="border">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <SearchXIcon />
+              <FunnelXIcon />
             </EmptyMedia>
             <EmptyTitle>No matching captures</EmptyTitle>
-            <EmptyDescription>Nothing matches the search and filters.</EmptyDescription>
+            <EmptyDescription>Nothing matches the filters.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" onClick={() => setFilters(NO_FILTERS)}>

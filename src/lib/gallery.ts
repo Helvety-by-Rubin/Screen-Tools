@@ -6,7 +6,6 @@ export type SortOrder = "newest" | "oldest" | "name" | "largest"
 export type GalleryView = "grid" | "large" | "list"
 
 export type GalleryFilters = {
-  query: string
   date: DateFilter
   kind: KindFilter
 }
@@ -35,7 +34,7 @@ export type TimelineEntry = {
   target: GalleryGroup
 }
 
-export const NO_FILTERS: GalleryFilters = { query: "", date: "any", kind: "all" }
+export const NO_FILTERS: GalleryFilters = { date: "any", kind: "all" }
 
 export const DATE_LABELS: Record<DateFilter, string> = {
   any: "Any date",
@@ -64,7 +63,7 @@ const DATE_FILTER_DAYS: Record<Exclude<DateFilter, "any">, number> = {
 }
 
 export function hasFilters(filters: GalleryFilters) {
-  return filters.query.trim() !== "" || filters.date !== "any" || filters.kind !== "all"
+  return filters.date !== "any" || filters.kind !== "all"
 }
 
 /** Start of the first local calendar day inside the filter, in Unix seconds. */
@@ -79,13 +78,10 @@ function earliestUnix(date: DateFilter, now: Date) {
 }
 
 export function filterItems(items: GalleryItem[], filters: GalleryFilters, now = new Date()) {
-  const words = filters.query.toLowerCase().split(/\s+/).filter(Boolean)
   const earliest = earliestUnix(filters.date, now)
   return items.filter((item) => {
     if (item.modifiedUnix < earliest) return false
-    if (filters.kind !== "all" && item.edited !== (filters.kind === "edited")) return false
-    const text = `${item.fileName} ${item.modifiedDisplay} ${dimensions(item)}`.toLowerCase()
-    return words.every((word) => text.includes(word))
+    return filters.kind === "all" || item.edited === (filters.kind === "edited")
   })
 }
 

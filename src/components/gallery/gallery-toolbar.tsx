@@ -1,14 +1,5 @@
-import type { RefObject } from "react"
-import {
-  Grid2x2Icon,
-  Grid3x3Icon,
-  ListIcon,
-  SearchIcon,
-  XIcon,
-} from "lucide-react"
+import { Grid2x2Icon, Grid3x3Icon, ListIcon } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import {
   Select,
   SelectContent,
@@ -34,7 +25,6 @@ const VIEWS: { value: GalleryView; label: string; icon: typeof ListIcon }[] = [
 ]
 
 type GalleryToolbarProps = {
-  searchRef: RefObject<HTMLInputElement | null>
   filters: GalleryFilters
   onFiltersChange: (patch: Partial<GalleryFilters>) => void
   prefs: GalleryPrefs
@@ -42,44 +32,13 @@ type GalleryToolbarProps = {
 }
 
 export function GalleryToolbar({
-  searchRef,
   filters,
   onFiltersChange,
   prefs,
   onPrefsChange,
 }: GalleryToolbarProps) {
   return (
-    <div role="search" className="flex flex-wrap items-center gap-2">
-      <div className="relative min-w-48 flex-1">
-        <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          ref={searchRef}
-          value={filters.query}
-          placeholder="Search by name, date, or size"
-          aria-label="Search captures"
-          className="px-8"
-          onChange={(event) => onFiltersChange({ query: event.target.value })}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return
-            if (filters.query) onFiltersChange({ query: "" })
-            else event.currentTarget.blur()
-          }}
-        />
-        {filters.query ? (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Clear search"
-            className="absolute top-1/2 right-1 -translate-y-1/2"
-            onClick={() => {
-              onFiltersChange({ query: "" })
-              searchRef.current?.focus()
-            }}
-          >
-            <XIcon />
-          </Button>
-        ) : null}
-      </div>
+    <div role="group" aria-label="Filter, sort, and view" className="flex flex-wrap items-center gap-2">
       <Picker
         label="Date"
         labels={DATE_LABELS}
@@ -102,6 +61,7 @@ export function GalleryToolbar({
         variant="outline"
         spacing={0}
         aria-label="View"
+        className="ml-auto"
         value={[prefs.view]}
         onValueChange={(value) => {
           const view = VIEWS.find((option) => option.value === value[0])
