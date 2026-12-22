@@ -46,8 +46,25 @@ GitHub DMG is unsigned until Developer ID secrets exist in CI.
 
 GitHub ships AppImage. AppStream metadata is at `src-tauri/linux/com.helvety.screentools.metainfo.xml` (copied into the AppImage). A Debian desktop template lives at `src-tauri/linux/helvety-screen-tools.desktop` for a future `.deb` bundle. Flathub needs a flatpak manifest, runtime, and screenshots — not in this repo.
 
+## In-app updates
+
+Installed copies update from `latest.json` on the latest GitHub release. Every update is signed with a Tauri updater key, which is separate from Authenticode and Apple signing.
+
+1. Generate the key pair once, with a password, outside the repository:
+
+   ```bash
+   npx tauri signer generate -w <path outside the repository>/screen-tools-updater.key
+   ```
+
+2. Put the content of the `.pub` file in `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`.
+3. Add the GitHub Actions secrets `TAURI_SIGNING_PRIVATE_KEY` (content of the private key file) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+4. Back up the private key and password. Without them, installed copies can never be updated again.
+
+The release workflow stops before building if the key is missing or the tag does not match the app version. The release is marked as latest only after all platforms and `latest.json` are uploaded.
+
 ## Signing secrets (not in git)
 
+- Tauri updater private key and password
 - Windows Authenticode PFX / Azure Trusted Signing
 - Apple Developer ID Application + notarization
 - Partner Center and Apple Developer enrollment

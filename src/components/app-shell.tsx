@@ -10,6 +10,7 @@ import { HelvetyMark } from "@/components/helvety-mark"
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -24,6 +25,7 @@ import {
   SidebarProvider,
   SidebarRail,
 } from "@/components/ui/sidebar"
+import { UpdateButton } from "@/components/update-button"
 import type { RouteId } from "@/lib/types"
 
 type AppShellProps = {
@@ -127,6 +129,9 @@ export function AppShell({
             </p>
           ) : null}
         </SidebarContent>
+        <SidebarFooter>
+          <UpdateButton />
+        </SidebarFooter>
         <SidebarRail />
       </Sidebar>
       <SidebarInset className="min-w-0 bg-background">{children}</SidebarInset>

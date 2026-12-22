@@ -91,6 +91,19 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
             </Field>
             <Field orientation="horizontal">
               <FieldContent>
+                <FieldLabel htmlFor="updates">Check for updates automatically</FieldLabel>
+                <FieldDescription>
+                  Asks GitHub for the latest version. Nothing is downloaded or installed until you choose to.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="updates"
+                checked={settings.checkForUpdates}
+                onCheckedChange={(checked) => void patch({ checkForUpdates: checked })}
+              />
+            </Field>
+            <Field orientation="horizontal">
+              <FieldContent>
                 <FieldLabel htmlFor="perf">Editor performance mode</FieldLabel>
                 <FieldDescription>Skip expensive shadows while dragging layers.</FieldDescription>
               </FieldContent>

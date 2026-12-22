@@ -31,6 +31,10 @@ impl ActiveOverlay {
         true
     }
 
+    pub fn is_active(&self) -> bool {
+        self.kind.lock().is_some()
+    }
+
     pub fn end(&self) {
         *self.kind.lock() = None;
         *self.cancel.lock() = false;

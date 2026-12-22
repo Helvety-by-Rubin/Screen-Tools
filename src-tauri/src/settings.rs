@@ -171,6 +171,9 @@ pub struct AppSettings {
     pub show_screenshot_overlay_instructions: bool,
     pub minimize_to_tray_on_close: bool,
     pub run_at_startup: bool,
+    /// Missing in settings files from versions without the updater.
+    #[serde(default = "enabled")]
+    pub check_for_updates: bool,
     pub global_hotkey_listeners_enabled: bool,
     pub capture_hotkey_enabled: bool,
     pub live_draw_enabled: bool,
@@ -179,6 +182,10 @@ pub struct AppSettings {
     pub live_draw_sparkle_enabled: bool,
     pub live_draw_shape_modifiers: LiveDrawShapeModifiers,
     pub editor: EditorUiSettings,
+}
+
+fn enabled() -> bool {
+    true
 }
 
 impl Default for AppSettings {
@@ -192,6 +199,7 @@ impl Default for AppSettings {
             show_screenshot_overlay_instructions: true,
             minimize_to_tray_on_close: true,
             run_at_startup: true,
+            check_for_updates: true,
             global_hotkey_listeners_enabled: true,
             capture_hotkey_enabled: true,
             live_draw_enabled: true,
@@ -395,6 +403,20 @@ fn validate_hotkey(hotkey: &HotkeySettings, label: &str) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_settings_files_keep_their_values() {
+        let settings = AppSettings {
+            live_draw_stroke_thickness: 9,
+            ..Default::default()
+        };
+        let mut json = serde_json::to_value(&settings).expect("serialize");
+        json.as_object_mut()
+            .expect("object")
+            .remove("checkForUpdates");
+        let loaded: AppSettings = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(loaded, settings);
+    }
 
     #[test]
     fn resolve_uses_default_when_unset_or_blank() {

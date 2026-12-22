@@ -28,6 +28,15 @@
     },
     "withGlobalTauri": false
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "requireSignedVersion": true,
+      "endpoints": [
+        "https://github.com/Helvety-by-Rubin/Screen-Tools/releases/latest/download/latest.json"
+      ]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis", "app", "dmg", "appimage"],

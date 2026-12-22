@@ -5,6 +5,7 @@ import type {
   ComposeResult,
   DeleteOutcome,
   GalleryItem,
+  UpdateStatus,
 } from "@/lib/types"
 
 export function getSettings() {
@@ -131,4 +132,16 @@ export function appVersion() {
 
 export function isPortableInstall() {
   return invoke<boolean>("is_portable_install")
+}
+
+export function getUpdateStatus() {
+  return invoke<UpdateStatus>("get_update_status")
+}
+
+export function checkForUpdates() {
+  return invoke<UpdateStatus>("check_for_updates")
+}
+
+export function installUpdate() {
+  return invoke<void>("install_update")
 }

@@ -9,6 +9,7 @@ use crate::overlay::{self, ActiveOverlay};
 use crate::settings::{
     AppSettings, SettingsStore, ensure_save_folder_dir, resolve_save_folder, verify_writable_dir,
 };
+use crate::updater::{UpdateState, UpdateStatus};
 
 #[tauri::command]
 pub fn get_settings(store: State<SettingsStore>) -> AppSettings {
@@ -258,4 +259,19 @@ pub fn app_version() -> String {
 #[tauri::command]
 pub fn is_portable_install() -> bool {
     crate::portable::is_portable()
+}
+
+#[tauri::command]
+pub fn get_update_status(state: State<UpdateState>) -> UpdateStatus {
+    state.status()
+}
+
+#[tauri::command]
+pub async fn check_for_updates(app: AppHandle) -> AppResult<UpdateStatus> {
+    crate::updater::check(&app).await
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> AppResult<()> {
+    crate::updater::install(&app).await
 }

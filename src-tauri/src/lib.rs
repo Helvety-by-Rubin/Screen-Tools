@@ -15,6 +15,7 @@ mod portable;
 mod settings;
 mod snap;
 mod tray;
+mod updater;
 mod window_state;
 
 use std::sync::Mutex;
@@ -39,6 +40,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec!["--startup"]),
@@ -71,6 +73,9 @@ pub fn run() {
             commands::save_editor_export,
             commands::app_version,
             commands::is_portable_install,
+            commands::get_update_status,
+            commands::check_for_updates,
+            commands::install_update,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -78,19 +83,21 @@ pub fn run() {
             logging::init(paths.log_file());
             let store = SettingsStore::load(&paths)?;
             let settings = store.get();
+            let just_updated = updater::take_show_marker(&paths);
             let window_state = window_state::WindowStateStore::load(paths.window_state_file());
             app.manage(store);
             app.manage(window_state);
             app.manage(ActiveOverlay::new());
             app.manage(CaptureState::new());
             app.manage(livedraw::LiveDrawState::new());
+            app.manage(updater::UpdateState::new());
             app.manage(Mutex::new(paths));
 
             if let Some(window) = app.get_webview_window("main") {
                 if let Err(error) = window_state::apply(&window, window_state::WindowKind::Main) {
                     log::warn!("Failed to apply main window geometry: {error}");
                 }
-                if autostart::launched_at_startup() {
+                if autostart::launched_at_startup() && !just_updated {
                     let _ = window.hide();
                 } else {
                     let _ = window.show();
@@ -116,6 +123,7 @@ pub fn run() {
             autostart::sync(app.handle(), &settings);
             let hotkeys = HotkeyService::start(app.handle())?;
             app.manage(hotkeys);
+            updater::start_background_checks(app.handle());
             Ok(())
         })
         .run(tauri::generate_context!())

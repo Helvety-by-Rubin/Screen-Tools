@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { openUrl } from "@tauri-apps/plugin-opener"
+import { toast } from "sonner"
 
 import { HelvetyMark } from "@/components/helvety-mark"
 import { Button } from "@/components/ui/button"
@@ -10,16 +11,31 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { appVersion, isPortableInstall } from "@/lib/api"
+import { releaseUrl, updateLabel, useUpdate } from "@/hooks/use-update"
+import { appVersion, checkForUpdates, errorMessage, isPortableInstall } from "@/lib/api"
 
 export function AboutPage() {
   const [version, setVersion] = useState("…")
   const [portable, setPortable] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const { status, apply, busy } = useUpdate()
 
   useEffect(() => {
     void appVersion().then(setVersion)
     void isPortableInstall().then(setPortable)
   }, [])
+
+  async function onCheck() {
+    setChecking(true)
+    try {
+      const result = await checkForUpdates()
+      if (result.state === "idle") toast.success("You have the latest version")
+    } catch (error) {
+      toast.error(errorMessage(error, "Could not check for updates"))
+    } finally {
+      setChecking(false)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6 p-6">
@@ -44,7 +60,24 @@ export function AboutPage() {
             Freeze the screen, annotate, and draw over the live desktop. The Windows WinUI app remains the
             historical reference; this repository is the public cross-platform rewrite.
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {status.state === "idle" ? (
+              <Button disabled={checking} onClick={() => void onCheck()}>
+                {checking ? "Checking…" : "Check for updates"}
+              </Button>
+            ) : (
+              <>
+                <Button className="tabular-nums" disabled={busy} onClick={() => void apply()}>
+                  {updateLabel(status)}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => void openUrl(releaseUrl(status.version))}
+                >
+                  What's new
+                </Button>
+              </>
+            )}
             <Button
               variant="outline"
               onClick={() => void openUrl("https://github.com/Helvety-by-Rubin/Screen-Tools")}

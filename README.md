@@ -15,6 +15,7 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 - **Editor:** Select, Text, Arrow, Border, Highlight, Blur, Magnifier, Crop, Resize, and Color sampler; zoom, draggable layers, in-place text editing, undo/redo (including crop and resize), a prompt before closing with unsaved edits, and flattened PNG export.
 - **Window layout:** the app and editor open at 75% of the monitor, centered, and remember their size and position.
 - **Tray and startup:** start a screenshot or Live Draw from the tray menu, close to tray, current-user autostart (no administrator rights), single instance.
+- **Updates:** checks GitHub for a new version after launch and every six hours, and shows a button in the sidebar when there is one. Click it to download, install, and restart. Nothing is downloaded or installed until you click, and automatic checks can be turned off in Settings. Portable copies link to the download page instead.
 - **Portable mode:** if a `portable` file sits next to the executable, settings, logs, cache, and default captures go to `./data`.
 
 ## Install without admin
@@ -25,6 +26,8 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 | NSIS installer | Windows | Per-user install under `%LOCALAPPDATA%`. Does not require Administrator. Silent install: `*-setup.exe /S`. |
 | DMG | macOS | Open or copy to `~/Applications`. Global chords are not available yet; start sessions from the tray menu. |
 | AppImage | Linux | `chmod +x` and run. No root. |
+
+Versions without the update button (0.4.0 and earlier) need one manual install to get it.
 
 Microsoft Store, Mac App Store, and Flathub are not published yet. In-repo icons, NSIS chrome, macOS privacy strings, and AppStream metadata are in place; listing and signing steps are in [branding/STORE.md](branding/STORE.md).
 

@@ -49,6 +49,10 @@ impl AppPaths {
         self.config_dir.join("window-state.json")
     }
 
+    pub fn show_after_update_file(&self) -> PathBuf {
+        self.config_dir.join("show-after-update")
+    }
+
     pub fn log_file(&self) -> PathBuf {
         self.log_dir.join("app.log")
     }

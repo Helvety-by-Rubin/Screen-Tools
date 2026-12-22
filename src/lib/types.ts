@@ -54,6 +54,7 @@ export type AppSettings = {
   showScreenshotOverlayInstructions: boolean
   minimizeToTrayOnClose: boolean
   runAtStartup: boolean
+  checkForUpdates: boolean
   globalHotkeyListenersEnabled: boolean
   captureHotkeyEnabled: boolean
   liveDrawEnabled: boolean
@@ -123,6 +124,13 @@ export type ComposeResult = {
   width: number
   height: number
 }
+
+export type UpdateStatus =
+  | { state: "idle" }
+  | { state: "available"; version: string; manual: boolean }
+  | { state: "downloading"; version: string; percent: number | null }
+  | { state: "ready"; version: string }
+  | { state: "installing"; version: string }
 
 export type RouteId =
   | "gallery"
