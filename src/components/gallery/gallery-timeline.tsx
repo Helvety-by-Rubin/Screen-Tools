@@ -71,10 +71,11 @@ export function GalleryTimeline({ groups, headerHeight, onJump }: GalleryTimelin
     <nav
       ref={navRef}
       aria-label="Timeline"
-      className="sticky w-28 shrink-0 self-start overflow-y-auto [scrollbar-width:none]"
-      style={{ top: headerHeight + 24, maxHeight: `calc(100svh - ${headerHeight + 48}px)` }}
+      className="sticky -mt-1 w-28 shrink-0 self-start overflow-y-auto [scrollbar-width:none]"
+      // The rows are 8px taller than the group headings; 4px up puts their centers level.
+      style={{ top: headerHeight + 20, maxHeight: `calc(100svh - ${headerHeight + 44}px)` }}
     >
-      <ul className="relative flex flex-col before:absolute before:inset-y-3.5 before:left-[5px] before:w-px before:bg-border">
+      <ul className="relative flex flex-col before:absolute before:inset-y-3.5 before:left-[5px] before:w-0.5 before:bg-border">
         {timelineEntries(groups, active).map((entry) => {
           const current = entry.kind === "group" && entry.target.id === activeId
           return (
@@ -91,7 +92,7 @@ export function GalleryTimeline({ groups, headerHeight, onJump }: GalleryTimelin
                   current && "font-medium text-foreground",
                 )}
               >
-                <span className="flex w-[11px] shrink-0 justify-center">
+                <span className="flex w-3 shrink-0 justify-center">
                   <span
                     className={cn(
                       "rounded-full ring-2 ring-background transition-colors",
