@@ -42,7 +42,6 @@ export type EditorUiSettings = {
   magnifierShape: string
   magnifierZoom: number
   magnifierShadowEnabled: boolean
-  performanceModeEnabled: boolean
 }
 
 export type AppSettings = {

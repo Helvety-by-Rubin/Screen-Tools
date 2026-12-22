@@ -19,7 +19,7 @@ Tauri 2 does not emit MSIX. Partner Center product type is **EXE or MSI app**.
 3. Build the Store installer (offline WebView2, no download during install):
 
    ```bash
-   npm run tauri -- build --bundles nsis --config src-tauri/tauri.microsoftstore.conf.json
+   npm run tauri:store
    ```
 
 4. Code-sign the NSIS `-setup.exe` with an Authenticode certificate from a Trusted Root CA.
@@ -33,12 +33,14 @@ Tauri 2 does not emit MSIX. Partner Center product type is **EXE or MSI app**.
 
 GitHub NSIS builds keep `downloadBootstrapper` WebView2 so machines without the runtime can install it. Only the Store overlay uses `offlineInstaller`.
 
+Before submitting: the Store build still includes the in-app updater, so it would replace itself with the GitHub installer. Decide how Store copies should update first.
+
 ## macOS
 
 GitHub DMG is unsigned until Developer ID secrets exist in CI.
 
 - `src-tauri/Info.plist` — Screen Recording usage string
-- `src-tauri/entitlements.plist` — hardened-runtime JIT entitlements for WKWebView
+- `src-tauri/entitlements.plist` — hardened-runtime entitlements for WKWebView (JIT, library validation disabled)
 - Notarization (`APPLE_ID`, `APPLE_CERTIFICATE`, `APPLE_PASSWORD` / API key) is not configured
 - Mac App Store is a separate sandbox track and is out of scope here
 

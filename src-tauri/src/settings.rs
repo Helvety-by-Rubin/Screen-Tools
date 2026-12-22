@@ -16,7 +16,7 @@ pub const VK_D: u32 = 0x44;
 
 /// Helvety fuchsia, used for annotation strokes at full opacity.
 const DEFAULT_PRIMARY_COLOR: &str = "#FF0066";
-/// Translucent yellow default used before 0.1.1; migrated on load.
+/// Opaque pink default (`#AARRGGBB`) used before 0.1.1; migrated on load.
 const LEGACY_PRIMARY_COLOR: &str = "#FFD81B60";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -124,7 +124,6 @@ pub struct EditorUiSettings {
     pub magnifier_shape: String,
     pub magnifier_zoom: f64,
     pub magnifier_shadow_enabled: bool,
-    pub performance_mode_enabled: bool,
 }
 
 impl Default for EditorUiSettings {
@@ -155,7 +154,6 @@ impl Default for EditorUiSettings {
             magnifier_shape: "Circle".to_string(),
             magnifier_zoom: 2.0,
             magnifier_shadow_enabled: true,
-            performance_mode_enabled: false,
         }
     }
 }

@@ -115,7 +115,7 @@ export function ScreenshotSettingsPage({ settings, onChange }: Props) {
             </Field>
             <HotkeyField
               label="Screenshot hotkey"
-              description="Up to five keys. Default is Shift+S+S+S."
+              description="Three keys, with optional modifiers. Default is Shift+S+S+S."
               kind="screenshot"
               value={settings.screenshotHotkey}
               onChange={(screenshotHotkey) => void patch({ screenshotHotkey })}

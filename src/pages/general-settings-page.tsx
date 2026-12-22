@@ -44,7 +44,7 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
       <header className="flex flex-col gap-1">
         <h1 className="font-heading text-xl">General</h1>
         <p className="text-sm text-muted-foreground">
-          Tray, startup, hotkey listeners, and overlay intensity.
+          Tray, startup, hotkey listeners, updates, and overlay intensity.
         </p>
       </header>
       <Card size="sm">
@@ -68,7 +68,7 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor="listeners">Global hotkey listeners</FieldLabel>
-                <FieldDescription>Master switch for screenshot and Live Draw chords.</FieldDescription>
+                <FieldDescription>Master switch for screenshot and Live Draw chords. Windows only for now.</FieldDescription>
               </FieldContent>
               <Switch
                 id="listeners"
@@ -100,21 +100,6 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
                 id="updates"
                 checked={settings.checkForUpdates}
                 onCheckedChange={(checked) => void patch({ checkForUpdates: checked })}
-              />
-            </Field>
-            <Field orientation="horizontal">
-              <FieldContent>
-                <FieldLabel htmlFor="perf">Editor performance mode</FieldLabel>
-                <FieldDescription>Skip expensive shadows while dragging layers.</FieldDescription>
-              </FieldContent>
-              <Switch
-                id="perf"
-                checked={settings.editor.performanceModeEnabled}
-                onCheckedChange={(checked) =>
-                  void patch({
-                    editor: { ...settings.editor, performanceModeEnabled: checked },
-                  })
-                }
               />
             </Field>
           </FieldGroup>

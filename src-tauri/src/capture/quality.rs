@@ -96,7 +96,6 @@ fn box_blur(source: &RgbaImage, radius: i32) -> RgbaImage {
     let mut destination = source.clone();
     let width = source.width() as i32;
     let height = source.height() as i32;
-    let kernel = (radius * 2 + 1) as f32;
     for y in 0..height {
         for x in 0..width {
             let mut acc = [0f32; 4];
@@ -112,7 +111,6 @@ fn box_blur(source: &RgbaImage, radius: i32) -> RgbaImage {
                     count += 1.0;
                 }
             }
-            let _ = kernel;
             destination.put_pixel(
                 x as u32,
                 y as u32,

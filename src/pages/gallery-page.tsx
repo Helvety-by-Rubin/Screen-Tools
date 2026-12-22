@@ -83,6 +83,8 @@ import { cn } from "cn"
 
 // Only Windows moves captures to the Recycle Bin; elsewhere deleting is permanent.
 const DELETES_TO_RECYCLE_BIN = navigator.userAgent.includes("Windows")
+// Global hotkeys exist only on Windows for now.
+const HAS_GLOBAL_HOTKEYS = navigator.userAgent.includes("Windows")
 const MOD_KEY = navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl+"
 
 const LAYOUTS: Record<GalleryView, string> = {
@@ -509,7 +511,8 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
             </EmptyMedia>
             <EmptyTitle>No captures yet</EmptyTitle>
             <EmptyDescription>
-              Press Shift+S+S+S to freeze the screen and save a PNG into your captures folder.
+              Start a screenshot from the tray menu{HAS_GLOBAL_HOTKEYS ? " or with the screenshot hotkey" : ""} to
+              save a PNG into your captures folder.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

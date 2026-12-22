@@ -13,7 +13,7 @@
   <url type="vcs-browser">https://github.com/Helvety-by-Rubin/Screen-Tools</url>
   <description>
     <p>
-      Helvety Screen Tools freezes the desktop, snaps a window or region, annotates PNG
+      Helvety Screen Tools freezes the desktop, captures a region, annotates PNG
       captures, and draws over the live screen. Screenshot and Live Draw
       start from the tray menu. Installers are per-user; a portable marker next to the binary keeps data beside
       the app.

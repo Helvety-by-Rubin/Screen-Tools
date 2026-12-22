@@ -10,7 +10,7 @@ This is the supported Linux path:
 
 - Multi-monitor freeze capture via `xcap`
 - Always-on-top overlay windows
-- Window snap where `_NET_CLIENT_LIST` is available
+- Window snapping is not implemented yet; drag a region instead
 - Global chords are not implemented yet; start a screenshot or Live Draw from the tray menu
 
 ## Wayland
@@ -18,7 +18,7 @@ This is the supported Linux path:
 Wayland compositors restrict what a regular app can do:
 
 - Screenshots usually go through `xdg-desktop-portal`, which is a picker rather than a silent virtual-desktop freeze
-- Other clients’ window bounds are often hidden, so snap-to-window may be empty
+- Other clients’ window bounds are often hidden, so window snapping, once implemented, may not work
 - Global hotkeys, once implemented, will need a compositor protocol or a portal
 - Transparent, always-on-top Live Draw overlays are compositor-specific
 

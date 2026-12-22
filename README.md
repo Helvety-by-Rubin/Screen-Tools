@@ -1,6 +1,6 @@
 # Screen Tools
 
-Cross-platform screenshot capture, Live Draw overlay, and built-in PNG editor by [Helvety](https://helvety.com) for Windows, macOS, and Linux. Freeze the desktop, snap a window or drag a region, annotate the capture, or draw over the live screen.
+Cross-platform screenshot capture, Live Draw overlay, and built-in PNG editor by [Helvety](https://helvety.com) for Windows, macOS, and Linux. Freeze the desktop, snap a window (Windows only for now) or drag a region, annotate the capture, or draw over the live screen.
 
 This repository is the public rewrite of the Windows WinUI app. It targets **Windows, macOS, and Linux** with a Rust + [Tauri 2](https://v2.tauri.app/) backend and a React + [shadcn/ui](https://ui.shadcn.com/) frontend.
 
@@ -8,13 +8,13 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 
 ## Features
 
-- **Screenshot:** global chord (default `Shift+S+S+S`, Windows only for now) freezes every monitor, dims outside the selection, snaps to windows, and supports drag-region. A magnifier at the cursor shows the exact pixels and the size of the selection in screen pixels. Left-click saves, copies, and exits. Right-click saves and stays in the session. Esc or the same chord cancels.
+- **Screenshot:** global chord (default `Shift+S+S+S`, Windows only for now) freezes every monitor, dims outside the selection, snaps to windows (Windows only for now), and supports drag-region. A magnifier at the cursor shows the exact pixels and the size of the selection in screen pixels. Left-click saves, copies, and exits. Right-click saves and stays in the session. Esc or the same chord cancels.
 - **Overlay chrome:** hue-shifting gradient border, dashed chase, and pulse. Intensity: Subtle / Balanced / Bold.
 - **Live Draw:** global chord (default `Shift+D+D+D`, Windows only for now) opens a transparent overlay on the live desktop. Modifier-driven rectangle, arrow, line, circle, ellipse, freehand, and sparkle hold.
 - **Gallery:** PNG captures grouped by day, week, and month, in a grid, large grid, or list. A timeline on the left jumps between periods, from today back through past years. Search, filter by date or type, and sort. Click opens the editor, Space previews at full size, right-click offers copy, rename, show in folder, and delete. Select several captures with Ctrl+click, Shift+click, Ctrl+A, or the checkboxes to copy or delete them together. Delete goes to the Recycle Bin on Windows and is permanent, after a confirmation, on macOS and Linux.
 - **Editor:** Select, Text, Arrow, Border, Highlight, Blur, Magnifier, Crop, Resize, and Color sampler; zoom, draggable layers, in-place text editing, undo/redo (including crop and resize), a prompt before closing with unsaved edits, and flattened PNG export.
-- **Window layout:** the app and editor open at 75% of the monitor, centered, and remember their size and position.
-- **Tray and startup:** start a screenshot or Live Draw from the tray menu, close to tray, current-user autostart (no administrator rights), single instance.
+- **Window layout:** the app and editor open at 75% of the monitor up to a maximum size, centered, and remember their size and position.
+- **Tray and startup:** start a screenshot or Live Draw from the tray menu, close to tray, current-user autostart (on by default, can be turned off in Settings, no administrator rights), single instance.
 - **Updates:** checks GitHub for a new version after launch and every six hours, and shows a button in the sidebar when there is one. Click it to download, install, and restart. Nothing is downloaded or installed until you click, and automatic checks can be turned off in Settings. Portable copies link to the download page instead.
 - **Portable mode:** if a `portable` file sits next to the executable, settings, logs, cache, and default captures go to `./data`.
 
@@ -24,7 +24,7 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 | --- | --- | --- |
 | Portable ZIP | Windows | Extract anywhere and run `helvety-screen-tools.exe`. Uses the OS WebView2 runtime (included on current Windows 10/11). The ZIP includes a `portable` marker. |
 | NSIS installer | Windows | Per-user install under `%LOCALAPPDATA%`. Does not require Administrator. Silent install: `*-setup.exe /S`. |
-| DMG | macOS | Open or copy to `~/Applications`. Global chords are not available yet; start sessions from the tray menu. |
+| DMG | macOS 12+, Apple Silicon | Not notarized yet, so macOS may ask you to confirm opening it. Open or copy to `~/Applications`. Global chords are not available yet; start sessions from the tray menu. |
 | AppImage | Linux | `chmod +x` and run. No root. |
 
 Versions without the update button (0.4.0 and earlier) need one manual install to get it.
@@ -42,15 +42,15 @@ npm run tauri dev
 
 ```bash
 npm run typecheck
-cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
+npm run build
+cd src-tauri && cargo fmt --check && cargo test && cargo clippy --all-targets -- -D warnings
 ```
 
 ## Linux and Wayland
 
-Global chords are not implemented on Linux yet; start sessions from the tray menu. X11 supports freeze capture and overlay windows. On **Wayland**:
+Global chords and window snapping are not implemented on Linux yet; start sessions from the tray menu and drag a region. X11 supports freeze capture and overlay windows. On **Wayland**:
 
 - Screen capture uses the desktop portal; a silent “freeze the whole virtual desktop” may not be available.
-- Window snap from another client is often impossible.
 - Always-on-top transparent overlays depend on the compositor.
 
 Those gaps are known. X11 is the supported Linux path today. Details: [docs/linux.md](docs/linux.md).

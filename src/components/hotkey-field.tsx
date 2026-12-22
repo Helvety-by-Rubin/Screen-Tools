@@ -6,6 +6,9 @@ import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/
 import { cancelHotkeyListen, startHotkeyListen } from "@/lib/api"
 import type { HotkeySettings } from "@/lib/types"
 
+// Global hotkeys exist only on Windows for now.
+const HAS_GLOBAL_HOTKEYS = navigator.userAgent.includes("Windows")
+
 type Props = {
   label: string
   description: string
@@ -60,13 +63,20 @@ export function HotkeyField({ label, description, kind, value, onChange }: Props
   return (
     <Field>
       <FieldLabel>{label}</FieldLabel>
-      <FieldDescription>{description}</FieldDescription>
+      <FieldDescription>
+        {HAS_GLOBAL_HOTKEYS ? description : "Not available on this platform yet. Use the tray menu instead."}
+      </FieldDescription>
       <FieldContent>
         <div className="flex items-center gap-2">
           <div className="rounded-lg bg-muted px-2.5 py-1.5 font-mono text-sm">
             {draft.display}
           </div>
-          <Button variant={listening ? "secondary" : "outline"} size="sm" onClick={() => void toggleListen()}>
+          <Button
+            variant={listening ? "secondary" : "outline"}
+            size="sm"
+            disabled={!HAS_GLOBAL_HOTKEYS}
+            onClick={() => void toggleListen()}
+          >
             {listening ? "Listening… Esc to cancel" : "Listen"}
           </Button>
         </div>

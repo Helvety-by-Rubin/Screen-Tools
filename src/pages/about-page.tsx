@@ -57,8 +57,7 @@ export function AboutPage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
-            Freeze the screen, annotate, and draw over the live desktop. The Windows WinUI app remains the
-            historical reference; this repository is the public cross-platform rewrite.
+            Freeze the screen, annotate, and draw over the live desktop.
           </p>
           <div className="flex flex-wrap gap-2">
             {status.state === "idle" ? (

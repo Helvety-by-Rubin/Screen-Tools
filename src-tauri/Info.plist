@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Helvety Screen Tools freezes your displays so you can capture a window or region.</string>
+	<string>Helvety Screen Tools freezes your displays so you can capture a region.</string>
 </dict>
 </plist>
