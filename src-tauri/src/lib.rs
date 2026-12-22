@@ -31,6 +31,9 @@ use settings::SettingsStore;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Raw keyboard input registered by the event loop keeps the low-level keyboard hook from
+        // seeing keys while one of our own windows is focused, so turn it off.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::show_main(app);
         }))

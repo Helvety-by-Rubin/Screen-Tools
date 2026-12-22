@@ -6,22 +6,26 @@ use std::time::Instant;
 
 use parking_lot::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
-use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HMODULE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, MSG, PostThreadMessageW,
-    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
-    WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, DispatchMessageW, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, MSG, PostThreadMessageW,
+    SetTimer, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN,
+    WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
 };
 
 use super::chord::{VK_ESCAPE, is_modifier_key, modifiers_from_key_states};
 use super::{HotkeyRuntime, HotkeySessionKind, emit_session};
 use crate::error::{AppError, AppResult};
 use crate::overlay::ActiveOverlay;
+
+/// Windows silently removes a low-level hook that answers too slowly, for example under heavy
+/// CPU load, and offers no way to detect it. Reinstalling on a timer bounds the outage.
+const HOOK_REFRESH_INTERVAL_MS: u32 = 10_000;
 
 struct HookShared {
     app: AppHandle,
@@ -82,14 +86,7 @@ unsafe fn hook_thread(ready_tx: std::sync::mpsc::Sender<Result<u32, String>>) {
             return;
         }
     };
-    let hook = match unsafe {
-        SetWindowsHookExW(
-            WH_KEYBOARD_LL,
-            Some(low_level_keyboard_proc),
-            Some(module.into()),
-            0,
-        )
-    } {
+    let mut hook = match unsafe { install_hook(module) } {
         Ok(hook) => hook,
         Err(error) => {
             let _ = ready_tx.send(Err(format!("SetWindowsHookExW failed: {error}")));
@@ -98,12 +95,46 @@ unsafe fn hook_thread(ready_tx: std::sync::mpsc::Sender<Result<u32, String>>) {
     };
     let _ = ready_tx.send(Ok(thread_id));
 
+    if unsafe { SetTimer(None, 0, HOOK_REFRESH_INTERVAL_MS, None) } == 0 {
+        log::warn!("Hotkey recovery timer could not be started.");
+    }
+
+    let mut refresh_failed = false;
     let mut message = MSG::default();
     while unsafe { GetMessageW(&mut message, None, 0, 0) }.as_bool() {
+        if message.message == WM_TIMER && message.hwnd.is_invalid() {
+            // The new hook goes in first, so a failure leaves the current one in place. Hook
+            // calls only arrive while this thread waits for messages, so no key is seen twice.
+            match unsafe { install_hook(module) } {
+                Ok(fresh) => {
+                    let _ = unsafe { UnhookWindowsHookEx(hook) };
+                    hook = fresh;
+                    refresh_failed = false;
+                }
+                Err(error) => {
+                    if !refresh_failed {
+                        log::warn!("Hotkey hook could not be refreshed: {error}");
+                    }
+                    refresh_failed = true;
+                }
+            }
+            continue;
+        }
         let _ = unsafe { TranslateMessage(&message) };
         unsafe { DispatchMessageW(&message) };
     }
     let _ = unsafe { UnhookWindowsHookEx(hook) };
+}
+
+unsafe fn install_hook(module: HMODULE) -> windows::core::Result<HHOOK> {
+    unsafe {
+        SetWindowsHookExW(
+            WH_KEYBOARD_LL,
+            Some(low_level_keyboard_proc),
+            Some(module.into()),
+            0,
+        )
+    }
 }
 
 unsafe extern "system" fn low_level_keyboard_proc(
