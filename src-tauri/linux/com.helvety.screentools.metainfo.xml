@@ -15,8 +15,8 @@
     <p>
       Screen Tools freezes the desktop, captures a region, annotates PNG
       captures, and draws over the live screen. Screenshot and Live Draw
-      start from the tray menu. Installers are per-user; a portable marker next to the binary keeps data beside
-      the app.
+      start from the sidebar or tray menu. Installers are per-user; a portable marker next to the
+      binary keeps data beside the app.
     </p>
   </description>
   <launchable type="desktop-id">helvety-screen-tools.desktop</launchable>
