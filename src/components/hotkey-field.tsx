@@ -77,7 +77,7 @@ export function HotkeyField({ label, description, kind, value, onChange }: Props
             disabled={!HAS_GLOBAL_HOTKEYS}
             onClick={() => void toggleListen()}
           >
-            {listening ? "Listening… Esc to cancel" : "Listen"}
+            {listening ? "Press the keys… Esc to cancel" : "Change"}
           </Button>
         </div>
       </FieldContent>

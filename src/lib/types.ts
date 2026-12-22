@@ -108,6 +108,11 @@ export type OverlayInit = {
   intensity: ScreenshotBorderIntensity
 }
 
+export type SessionNotice = {
+  level: "success" | "warning" | "error"
+  message: string
+}
+
 /** Look of the next Live Draw stroke; speed and saturation are percentages. */
 export type LiveDrawBrush = {
   thickness: number

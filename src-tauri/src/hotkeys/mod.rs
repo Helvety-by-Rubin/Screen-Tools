@@ -10,9 +10,10 @@ mod windows_hook;
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use crate::error::AppResult;
+use crate::notice::SessionNotice;
 use crate::settings::{AppSettings, SettingsStore};
 use chord::ChordBinding;
 use chord::ChordMatcher;
@@ -122,13 +123,13 @@ pub fn emit_session(app: &AppHandle, kind: HotkeySessionKind) {
         HotkeySessionKind::Screenshot => {
             if let Err(error) = crate::capture::start_screenshot_session(app.clone()) {
                 log::error!("Screenshot session failed: {error}");
-                let _ = app.emit("session-status", format!("Screenshot failed: {error}"));
+                SessionNotice::Error(format!("Could not start the screenshot: {error}")).show(app);
             }
         }
         HotkeySessionKind::LiveDraw => {
             if let Err(error) = crate::livedraw::start_live_draw_session(app.clone()) {
                 log::error!("Live Draw session failed: {error}");
-                let _ = app.emit("session-status", format!("Live Draw failed: {error}"));
+                SessionNotice::Error(format!("Could not start Live Draw: {error}")).show(app);
             }
         }
     }

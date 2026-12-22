@@ -35,6 +35,12 @@ type Props = {
   onChange: (settings: AppSettings) => Promise<AppSettings>
 }
 
+const QUALITY_LABELS: Record<ScreenshotQualityMode, string> = {
+  fast: "Fast",
+  optimized: "Optimized",
+  heavy: "Heavy",
+}
+
 export function ScreenshotSettingsPage({ settings, onChange }: Props) {
   const [folder, setFolder] = useState(settings.saveFolderPath ?? "")
 
@@ -78,7 +84,7 @@ export function ScreenshotSettingsPage({ settings, onChange }: Props) {
       <header className="flex flex-col gap-1">
         <h1 className="font-heading text-xl">Screenshot</h1>
         <p className="text-sm text-muted-foreground">
-          Freeze the desktop, snap a window, or drag a region. Left-click copies and exits; right-click saves and stays.
+          Freeze the screen, then click a window or drag an area. Left-click saves, copies, and closes; right-click saves and lets you take another.
         </p>
       </header>
       <Card size="sm">
@@ -90,8 +96,8 @@ export function ScreenshotSettingsPage({ settings, onChange }: Props) {
           <FieldGroup>
             <Field orientation="horizontal">
               <FieldContent>
-                <FieldLabel htmlFor="enabled">Screenshot feature</FieldLabel>
-                <FieldDescription>Disable to ignore the screenshot chord.</FieldDescription>
+                <FieldLabel htmlFor="enabled">Use the screenshot hotkey</FieldLabel>
+                <FieldDescription>When off, you can still start a screenshot from the tray menu.</FieldDescription>
               </FieldContent>
               <Switch
                 id="enabled"
@@ -122,8 +128,9 @@ export function ScreenshotSettingsPage({ settings, onChange }: Props) {
             />
             <Field>
               <FieldLabel>Quality</FieldLabel>
-              <FieldDescription>Fast is the default. Heavy upscales and can take several seconds.</FieldDescription>
+              <FieldDescription>Fast is the default. Heavy enlarges the image and can take several seconds.</FieldDescription>
               <Select
+                items={QUALITY_LABELS}
                 value={settings.screenshotQualityMode}
                 onValueChange={(value) => {
                   if (typeof value === "string") {
@@ -136,17 +143,17 @@ export function ScreenshotSettingsPage({ settings, onChange }: Props) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="fast">Fast</SelectItem>
-                    <SelectItem value="optimized">Optimized</SelectItem>
-                    <SelectItem value="heavy">Heavy</SelectItem>
+                    <SelectItem value="fast">{QUALITY_LABELS.fast}</SelectItem>
+                    <SelectItem value="optimized">{QUALITY_LABELS.optimized}</SelectItem>
+                    <SelectItem value="heavy">{QUALITY_LABELS.heavy}</SelectItem>
                   </SelectGroup>
                 </SelectContent>
               </Select>
             </Field>
             <Field orientation="horizontal">
               <FieldContent>
-                <FieldLabel htmlFor="instructions">Overlay instructions</FieldLabel>
-                <FieldDescription>Show the left/right/Esc help card on the freeze overlay.</FieldDescription>
+                <FieldLabel htmlFor="instructions">Show instructions</FieldLabel>
+                <FieldDescription>Explains the mouse buttons and Esc while you take a screenshot.</FieldDescription>
               </FieldContent>
               <Switch
                 id="instructions"

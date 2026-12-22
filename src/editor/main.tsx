@@ -885,7 +885,7 @@ function EditorApp() {
         } else {
           commitScale(bestScale)
           setEstimatedBytes(bestBytes)
-          toast.success(`Fitted to ${bestScale}% (${Math.round(bestBytes / 1024)} KB)`)
+          toast.success(`Scaled to ${bestScale}% to fit (${Math.round(bestBytes / 1024)} KB)`)
         }
       } finally {
         setIsFittingSize(false)
@@ -901,7 +901,7 @@ function EditorApp() {
       try {
         const out = buildExportCanvas(scale)
         if (!out) {
-          toast.error("Could not prepare export image.")
+          toast.error("Could not prepare the image for saving.")
           return
         }
         const dataUrl = out.toDataURL("image/png")
@@ -1154,8 +1154,9 @@ function EditorApp() {
           sampled,
           ...prev.filter((item) => item.hex !== sampled.hex).slice(0, 9),
         ])
-        void copyText(sampled.hex).catch(() => {})
-        toast.success(`Sampled ${sampled.hex} (copied)`)
+        void copyText(sampled.hex)
+          .then(() => toast.success(`Copied ${sampled.hex}`))
+          .catch(() => toast.error("Could not copy to clipboard"))
       }
       return
     }

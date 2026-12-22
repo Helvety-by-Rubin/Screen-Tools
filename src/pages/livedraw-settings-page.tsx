@@ -31,7 +31,14 @@ type Props = {
   onChange: (settings: AppSettings) => Promise<AppSettings>
 }
 
-const MODIFIERS: LiveDrawModifier[] = ["shift", "control", "alt", "win", "none"]
+const MODIFIER_LABELS: Record<LiveDrawModifier, string> = {
+  shift: "Shift",
+  control: "Ctrl",
+  alt: "Alt",
+  win: "Win",
+  none: "None",
+}
+const MODIFIERS = Object.keys(MODIFIER_LABELS) as LiveDrawModifier[]
 
 export function LiveDrawSettingsPage({ settings, onChange }: Props) {
   async function patch(partial: Partial<AppSettings>) {
@@ -49,19 +56,19 @@ export function LiveDrawSettingsPage({ settings, onChange }: Props) {
       <header className="flex flex-col gap-1">
         <h1 className="font-heading text-xl">Live Draw</h1>
         <p className="text-sm text-muted-foreground">
-          Draw on a transparent overlay over the live desktop. Esc ends the session.
+          Draw on top of everything on your screen. Press Esc to stop.
         </p>
       </header>
       <Card size="sm">
         <CardHeader>
-          <CardTitle>Session</CardTitle>
+          <CardTitle>Drawing</CardTitle>
         </CardHeader>
         <CardContent>
           <FieldGroup>
             <Field orientation="horizontal">
               <FieldContent>
-                <FieldLabel htmlFor="enabled">Live Draw</FieldLabel>
-                <FieldDescription>Disable to ignore the Live Draw chord.</FieldDescription>
+                <FieldLabel htmlFor="enabled">Use the Live Draw hotkey</FieldLabel>
+                <FieldDescription>When off, you can still start Live Draw from the tray menu.</FieldDescription>
               </FieldContent>
               <Switch
                 id="enabled"
@@ -71,7 +78,7 @@ export function LiveDrawSettingsPage({ settings, onChange }: Props) {
             </Field>
             <HotkeyField
               label="Live Draw hotkey"
-              description="Must differ from the screenshot chord. Default is Shift+D+D+D."
+              description="Three keys, with optional modifiers. Must differ from the screenshot hotkey. Default is Shift+D+D+D."
               kind="liveDraw"
               value={settings.liveDrawHotkey}
               onChange={(liveDrawHotkey) => void patch({ liveDrawHotkey })}
@@ -100,7 +107,7 @@ export function LiveDrawSettingsPage({ settings, onChange }: Props) {
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor="sparkle">Sparkle</FieldLabel>
-                <FieldDescription>Right-hold animation when no circle/ellipse modifier matches.</FieldDescription>
+                <FieldDescription>Hold the right mouse button to show a pulsing light at the pointer.</FieldDescription>
               </FieldContent>
               <Switch
                 id="sparkle"
@@ -115,33 +122,33 @@ export function LiveDrawSettingsPage({ settings, onChange }: Props) {
         <CardHeader>
           <CardTitle>Shape shortcuts</CardTitle>
           <CardDescription>
-            Left drag: rectangle, arrow, straight line. Right drag: circle and ellipse. Unbound left drag is freehand.
+            Hold the key while you drag to draw the shape. Drag with the left mouse button and no key to draw freehand.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <FieldGroup>
             <ModifierSelect
-              label="Rectangle"
+              label="Rectangle (left button)"
               value={settings.liveDrawShapeModifiers.rectangle}
               onChange={(rectangle) => patchModifiers({ rectangle })}
             />
             <ModifierSelect
-              label="Arrow"
+              label="Arrow (left button)"
               value={settings.liveDrawShapeModifiers.arrow}
               onChange={(arrow) => patchModifiers({ arrow })}
             />
             <ModifierSelect
-              label="Straight line"
+              label="Straight line (left button)"
               value={settings.liveDrawShapeModifiers.straightLine}
               onChange={(straightLine) => patchModifiers({ straightLine })}
             />
             <ModifierSelect
-              label="Circle (right)"
+              label="Circle (right button)"
               value={settings.liveDrawShapeModifiers.circleRight}
               onChange={(circleRight) => patchModifiers({ circleRight })}
             />
             <ModifierSelect
-              label="Ellipse (right)"
+              label="Ellipse (right button)"
               value={settings.liveDrawShapeModifiers.ellipseRight}
               onChange={(ellipseRight) => patchModifiers({ ellipseRight })}
             />
@@ -196,6 +203,7 @@ function ModifierSelect({
     <Field orientation="horizontal">
       <FieldLabel>{label}</FieldLabel>
       <Select
+        items={MODIFIER_LABELS}
         value={value}
         onValueChange={(next) => {
           if (typeof next === "string") {
@@ -210,7 +218,7 @@ function ModifierSelect({
           <SelectGroup>
             {MODIFIERS.map((modifier) => (
               <SelectItem key={modifier} value={modifier}>
-                {modifier}
+                {MODIFIER_LABELS[modifier]}
               </SelectItem>
             ))}
           </SelectGroup>

@@ -11,7 +11,7 @@ This is the supported Linux path:
 - Multi-monitor freeze capture via `xcap`
 - Always-on-top overlay windows
 - Window snapping is not implemented yet; drag a region instead
-- Global chords are not implemented yet; start a screenshot or Live Draw from the tray menu
+- Global hotkeys are not implemented yet; start a screenshot or Live Draw from the tray menu
 
 ## Wayland
 

@@ -359,7 +359,7 @@ pub fn ensure_save_folder_dir(folder: &Path) -> AppResult<()> {
         return Err(AppError::msg("No save folder configured."));
     }
     if folder.exists() && !folder.is_dir() {
-        return Err(AppError::msg("Save location exists and is not a folder."));
+        return Err(AppError::msg("The save location is a file, not a folder."));
     }
     crate::portable::ensure_dir(folder)
         .map_err(|error| AppError::msg(format!("Could not create save folder ({error}).")))

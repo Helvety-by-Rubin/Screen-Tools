@@ -44,13 +44,13 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
       <header className="flex flex-col gap-1">
         <h1 className="font-heading text-xl">General</h1>
         <p className="text-sm text-muted-foreground">
-          Tray, startup, hotkey listeners, updates, and overlay intensity.
+          Tray, startup, hotkeys, updates, and border style.
         </p>
       </header>
       <Card size="sm">
         <CardHeader>
           <CardTitle>App</CardTitle>
-          <CardDescription>How Screen Tools lives on your desktop.</CardDescription>
+          <CardDescription>How Screen Tools runs in the background.</CardDescription>
         </CardHeader>
         <CardContent>
           <FieldGroup>
@@ -67,8 +67,8 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
             </Field>
             <Field orientation="horizontal">
               <FieldContent>
-                <FieldLabel htmlFor="listeners">Global hotkey listeners</FieldLabel>
-                <FieldDescription>Master switch for screenshot and Live Draw chords. Windows only for now.</FieldDescription>
+                <FieldLabel htmlFor="listeners">Global hotkeys</FieldLabel>
+                <FieldDescription>Turns the screenshot and Live Draw hotkeys on or off together. Windows only for now.</FieldDescription>
               </FieldContent>
               <Switch
                 id="listeners"
@@ -81,7 +81,7 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor="startup">Start with the operating system</FieldLabel>
-                <FieldDescription>Launches hidden to the tray. No administrator rights required.</FieldDescription>
+                <FieldDescription>Starts hidden in the tray. No administrator rights required.</FieldDescription>
               </FieldContent>
               <Switch
                 id="startup"
@@ -107,8 +107,8 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
       </Card>
       <Card size="sm">
         <CardHeader>
-          <CardTitle>Snap border</CardTitle>
-          <CardDescription>Shared screenshot and Live Draw chrome intensity.</CardDescription>
+          <CardTitle>Animated border</CardTitle>
+          <CardDescription>How strongly the animated colors show around screenshot selections and in Live Draw.</CardDescription>
         </CardHeader>
         <CardContent>
           <ToggleGroup
@@ -130,7 +130,7 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
         <CardHeader>
           <CardTitle>Reset</CardTitle>
           <CardDescription>
-            Restores every preference. PNG files on disk are not deleted.
+            Sets every setting back to its default. Your captures are not deleted.
           </CardDescription>
         </CardHeader>
         <CardContent>

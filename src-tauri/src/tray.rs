@@ -14,7 +14,7 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
     let listeners = CheckMenuItem::with_id(
         app,
         "listeners",
-        "Global hotkey listeners",
+        "Global hotkeys",
         true,
         settings.global_hotkey_listeners_enabled,
         None::<&str>,

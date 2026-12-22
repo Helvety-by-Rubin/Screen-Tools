@@ -9,6 +9,7 @@ mod geometry;
 mod hotkeys;
 mod livedraw;
 mod logging;
+mod notice;
 mod overlay;
 mod paths;
 mod portable;

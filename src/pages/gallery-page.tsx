@@ -489,9 +489,9 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
         <Alert>
           <AlertTitle>Global hotkeys are off</AlertTitle>
           <AlertDescription>
-            Screenshot and Live Draw shortcuts are paused.{" "}
+            The screenshot and Live Draw hotkeys do nothing until you turn them on again.{" "}
             <Button variant="link" onClick={onOpenSettings}>
-              Enable them in Settings
+              Open Settings
             </Button>
           </AlertDescription>
         </Alert>

@@ -13,6 +13,7 @@ use xcap::Monitor;
 use crate::error::{AppError, AppResult};
 use crate::geometry::Rect;
 use crate::hotkeys::HotkeySessionKind;
+use crate::notice::SessionNotice;
 use crate::overlay::{self, ActiveOverlay};
 use crate::settings::{SettingsStore, ensure_save_folder_dir, resolve_save_folder};
 use crate::snap;
@@ -97,7 +98,7 @@ fn open_screenshot_session(app: &AppHandle) -> AppResult<()> {
     let settings = app.state::<SettingsStore>().get();
     let folder = resolve_save_folder(app, &settings);
     if folder.exists() && !folder.is_dir() {
-        return Err(AppError::msg("Save location exists and is not a folder."));
+        return Err(AppError::msg("The save location is a file, not a folder."));
     }
 
     let frames = capture_all_monitors()?;
@@ -143,15 +144,12 @@ fn open_screenshot_session(app: &AppHandle) -> AppResult<()> {
     });
 
     overlay::show_capture_overlays(app, &overlays)?;
-
-    let _ = app.emit("session-status", "Screenshot overlay ready.");
     Ok(())
 }
 
 pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<Option<String>> {
     if matches!(commit.mode, SelectionCommitMode::Cancel) {
         end_capture_session(app);
-        let _ = app.emit("session-status", "Screenshot canceled.");
         return Ok(None);
     }
 
@@ -162,12 +160,14 @@ pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<O
     let freeze = capture_state.freeze.lock();
     let session = freeze
         .as_ref()
-        .ok_or_else(|| AppError::msg("No active screenshot freeze."))?;
+        .ok_or_else(|| AppError::msg("This screenshot has already ended. Start a new one."))?;
     let frame = session
         .frames
         .iter()
         .find(|frame| frame.label == commit.monitor_label)
-        .ok_or_else(|| AppError::msg("Unknown monitor overlay."))?;
+        .ok_or_else(|| {
+            AppError::msg("This monitor is no longer available. Start a new screenshot.")
+        })?;
 
     let crop = Rect {
         x: commit.x,
@@ -191,22 +191,26 @@ pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<O
 
     let png = encode_png(&processed)?;
     let path = save::write_png_unique(&folder, &png)?;
-    let mut status = format!("Saved screenshot: {}", path.display());
+    let mut copy_failed = false;
     if matches!(commit.mode, SelectionCommitMode::LeftCommitExit) {
         // The file is already saved, so a busy clipboard must not keep the overlay open.
         if let Err(error) = crate::clipboard::copy_png(&png) {
             log::warn!("Could not copy the screenshot: {error}");
-            status = format!(
-                "Saved, but could not copy to the clipboard: {}",
-                path.display()
-            );
+            copy_failed = true;
         }
         end_capture_session(app);
         restore_main_if_hidden(app);
     }
 
     let _ = app.emit("gallery-changed", path.clone());
-    let _ = app.emit("session-status", status);
+    let notice = if copy_failed {
+        SessionNotice::Warning(
+            "Screenshot saved, but it could not be copied to the clipboard.".into(),
+        )
+    } else {
+        SessionNotice::Success("Screenshot saved".into())
+    };
+    notice.show(app);
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -259,7 +263,7 @@ pub fn overlay_pixels(app: &AppHandle, label: &str, x: i32, y: i32) -> AppResult
         .as_ref()
         .and_then(|session| session.frames.iter().find(|frame| frame.label == label))
         .map(|frame| pixel_patch(&frame.image, x, y))
-        .ok_or_else(|| AppError::msg("No active screenshot freeze."))
+        .ok_or_else(|| AppError::msg("This screenshot has already ended. Start a new one."))
 }
 
 /// A square patch centered on the point; anything outside the image stays transparent.

@@ -339,7 +339,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Origin</span>
+                    <span className="text-muted-foreground">Position</span>
                     <span className="font-mono text-muted-foreground">
                       ({crop.x}, {crop.y})
                     </span>
@@ -350,8 +350,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Drag anywhere on the image to define a crop area. Crop is applied non-destructively
-                  when you save.
+                  Drag on the image to choose the area to keep. You can change it until you save.
                 </p>
               )}
             </div>
@@ -376,7 +375,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Estimated PNG</span>
+                  <span className="text-muted-foreground">Estimated file size</span>
                   <span className="font-mono text-muted-foreground">
                     {estimatingBytes || isFittingSize
                       ? "Measuring…"
@@ -522,10 +521,9 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>Clear Annotations?</AlertDialogTitle>
+                    <AlertDialogTitle>Clear annotations?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      This removes all layers and crop settings. The image stays loaded (you can
-                      undo layers with Ctrl+Z).
+                      This removes all annotations and the crop. You can undo it with Ctrl+Z.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -537,7 +535,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         setShowClearDialog(false)
                       }}
                     >
-                      Clear Annotations
+                      Clear annotations
                     </AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>

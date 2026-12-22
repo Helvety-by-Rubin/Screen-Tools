@@ -1,6 +1,6 @@
 use parking_lot::Mutex;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use xcap::Monitor;
 
 use crate::error::{AppError, AppResult};
@@ -118,5 +118,4 @@ fn release_live_draw(app: &AppHandle) {
 
 pub fn end_live_draw(app: &AppHandle) {
     release_live_draw(app);
-    let _ = app.emit("session-status", "Live Draw closed.");
 }

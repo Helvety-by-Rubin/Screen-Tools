@@ -17,7 +17,7 @@ import { drawLoupe, patchCovers, patchFromBytes, type PixelPatch } from "./loupe
 
 function OverlayApp() {
   const [session, setSession] = useState<OverlayInit | null>(null)
-  const [status, setStatus] = useState("Ready")
+  const [status, setStatus] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const cursorRef = useRef({ x: 0, y: 0 })
   const pointerInsideRef = useRef(false)
@@ -185,7 +185,7 @@ function OverlayApp() {
     }).then((path) => {
       if (mode === "rightCommitContinue" && path) {
         setStatus(`Saved ${path.split(/[/\\]/).pop()}`)
-        window.setTimeout(() => setStatus("Ready for next screenshot..."), 1600)
+        window.setTimeout(() => setStatus(null), 1600)
       }
     }).catch((error: unknown) => {
       setSaveError(errorMessage(error, "Could not save the screenshot."))
@@ -246,8 +246,8 @@ function OverlayApp() {
       {session.showInstructions ? (
         <div className="pointer-events-none absolute bottom-8 left-1/2 w-[min(420px,90vw)] -translate-x-1/2 rounded-xl bg-black/70 p-4 text-sm text-white ring-1 ring-white/10">
           <p>Click a window or monitor · drag a region</p>
-          <p className="text-white/70">Left: save, copy, exit · Right: save and continue · Esc: cancel</p>
-          <p className="mt-2 text-white/80">{status}</p>
+          <p className="text-white/70">Left-click: save, copy, and close · Right-click: save and take another · Esc: cancel</p>
+          {status ? <p className="mt-2 text-white/80">{status}</p> : null}
         </div>
       ) : null}
     </div>
