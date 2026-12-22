@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Helvety Screen Tools",
+        "title": "Screen Tools",
         "width": 1100,
         "height": 720,
         "minWidth": 840,
@@ -53,7 +53,7 @@
     "homepage": "https://helvety.com/",
     "category": "Utility",
     "shortDescription": "Screenshot, Live Draw, and PNG editor",
-    "longDescription": "Helvety Screen Tools is a lightweight screenshot, Live Draw, and PNG annotation app for Windows, macOS, and Linux.",
+    "longDescription": "Screen Tools is a lightweight screenshot, Live Draw, and PNG annotation app for Windows, macOS, and Linux.",
     "copyright": "Copyright (C) 2026 Helvety by Rubin",
     "licenseFile": "../LICENSE",
     "windows": {

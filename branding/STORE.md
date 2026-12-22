@@ -1,6 +1,6 @@
 # Store listing kit
 
-Helvety Screen Tools ships GitHub installers (NSIS, DMG, AppImage). Microsoft Store, Mac App Store, and Flathub submissions need accounts, signing certificates, and screenshots of the running app. Those are not in this repository.
+Screen Tools ships GitHub installers (NSIS, DMG, AppImage). Microsoft Store, Mac App Store, and Flathub submissions need accounts, signing certificates, and screenshots of the running app. Those are not in this repository.
 
 Brand master: `branding/helvety-mark.svg` (canonical Helvety H). Icons in `src-tauri/icons/` are generated with:
 
@@ -14,7 +14,7 @@ Then regenerate NSIS bitmaps from `src-tauri/icons/icon.png` (150×57 header, 16
 
 Tauri 2 does not emit MSIX. Partner Center product type is **EXE or MSI app**.
 
-1. Enroll as a Microsoft Partner Center developer and reserve the name **Helvety Screen Tools**.
+1. Enroll as a Microsoft Partner Center developer and reserve the name **Screen Tools by Helvety**.
 2. Publisher display name must not equal the product name. Bundle publisher is `Helvety by Rubin`.
 3. Build the Store installer (offline WebView2, no download during install):
 
@@ -33,7 +33,9 @@ Tauri 2 does not emit MSIX. Partner Center product type is **EXE or MSI app**.
 
 GitHub NSIS builds keep `downloadBootstrapper` WebView2 so machines without the runtime can install it. Only the Store overlay uses `offlineInstaller`.
 
-Before submitting: the Store build still includes the in-app updater, so it would replace itself with the GitHub installer. Decide how Store copies should update first.
+Store copies keep the in-app updater. Microsoft never updates EXE or MSI apps for existing users ([Publish update to your MSI/EXE app](https://learn.microsoft.com/windows/apps/publish/publish-your-app/msi/publish-update-to-your-app-on-store)), so without it they would stay on their first version. It installs the regular GitHub build over the Store build; both use the same installer, settings, and install folder, and the WebView2 runtime is already present by then. Submit each release to the Store as well, so new customers start on the latest version.
+
+The installed app folder, installer files, and `productName` keep the older name `Helvety Screen Tools`. Do not rename them: updates would install a second copy next to the first.
 
 ## macOS
 

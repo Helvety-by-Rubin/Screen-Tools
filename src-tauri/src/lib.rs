@@ -128,5 +128,5 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running Helvety Screen Tools");
+        .expect("error while running Screen Tools");
 }

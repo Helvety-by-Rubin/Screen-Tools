@@ -8,7 +8,7 @@ use crate::settings::SettingsStore;
 
 pub fn setup(app: &AppHandle) -> AppResult<()> {
     let settings = app.state::<SettingsStore>().get();
-    let open = MenuItem::with_id(app, "open", "Open Helvety Screen Tools", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Screen Tools", true, None::<&str>)?;
     let screenshot = MenuItem::with_id(app, "screenshot", "Take screenshot", true, None::<&str>)?;
     let live_draw = MenuItem::with_id(app, "live-draw", "Start Live Draw", true, None::<&str>)?;
     let listeners = CheckMenuItem::with_id(
@@ -40,7 +40,7 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
 
     TrayIconBuilder::with_id("main")
         .icon(icon)
-        .tooltip("Helvety Screen Tools — screenshot & Live Draw")
+        .tooltip("Screen Tools — screenshot & Live Draw")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {

@@ -50,7 +50,7 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
       <Card size="sm">
         <CardHeader>
           <CardTitle>App</CardTitle>
-          <CardDescription>How Helvety Screen Tools lives on your desktop.</CardDescription>
+          <CardDescription>How Screen Tools lives on your desktop.</CardDescription>
         </CardHeader>
         <CardContent>
           <FieldGroup>

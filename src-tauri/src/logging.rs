@@ -49,7 +49,7 @@ pub fn init(log_file: PathBuf) {
             let logger = Box::leak(Box::new(logger));
             let _ = log::set_logger(logger);
             log::set_max_level(LevelFilter::Info);
-            log::info!("Helvety Screen Tools starting.");
+            log::info!("Screen Tools starting.");
         }
         Err(error) => {
             eprintln!("Failed to open log file {}: {error}", log_file.display());

@@ -188,7 +188,7 @@ pub fn open_editor_window(app: &AppHandle, path: &str) -> AppResult<()> {
         &label,
         WebviewUrl::App(format!("editor.html?path={encoded}").into()),
     )
-    .title("Editor — Helvety Screen Tools")
+    .title("Editor — Screen Tools")
     .min_inner_size(960.0, 620.0)
     .visible(false);
     if let Some(geometry) = window_state::geometry_for(app, WindowKind::Editor) {

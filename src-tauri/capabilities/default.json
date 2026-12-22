@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capabilities for Helvety Screen Tools windows",
+  "description": "Capabilities for Screen Tools windows",
   "windows": ["main", "overlay-*", "livedraw", "editor-*"],
   "permissions": [
     "core:default",

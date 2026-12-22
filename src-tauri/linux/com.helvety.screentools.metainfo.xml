@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>com.helvety.screentools</id>
-  <name>Helvety Screen Tools</name>
+  <name>Screen Tools</name>
   <summary>Screenshot, Live Draw, and PNG editor</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>AGPL-3.0-or-later</project_license>
@@ -13,7 +13,7 @@
   <url type="vcs-browser">https://github.com/Helvety-by-Rubin/Screen-Tools</url>
   <description>
     <p>
-      Helvety Screen Tools freezes the desktop, captures a region, annotates PNG
+      Screen Tools freezes the desktop, captures a region, annotates PNG
       captures, and draws over the live screen. Screenshot and Live Draw
       start from the tray menu. Installers are per-user; a portable marker next to the binary keeps data beside
       the app.

@@ -50,7 +50,7 @@ export function AboutPage() {
           <div className="flex items-center gap-3">
             <HelvetyMark className="size-10 shrink-0 rounded-md" />
             <div className="flex min-w-0 flex-col gap-1">
-              <CardTitle>Helvety Screen Tools</CardTitle>
+              <CardTitle>Screen Tools</CardTitle>
               <CardDescription>Version {version}{portable ? " · portable" : ""}</CardDescription>
             </div>
           </div>
