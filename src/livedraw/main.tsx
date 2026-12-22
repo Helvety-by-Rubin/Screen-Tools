@@ -14,6 +14,20 @@ import {
 import { BRUSH_SETTINGS, type BrushSetting, stepBrush } from "@/lib/live-draw"
 import type { LiveDrawBrush, LiveDrawInit, LiveDrawModifier, Rect } from "@/lib/types"
 import { BrushIndicator } from "@/livedraw/brush-indicator"
+import {
+  drawCometHead,
+  ellipsePoints,
+  headStrength,
+  type Outline,
+  OUTRO_MS,
+  outlineOf,
+  pointAt,
+  remainingShare,
+  smoothPoints,
+  Sparks,
+  traceUntil,
+  unwindDelay,
+} from "@/livedraw/outro"
 import "@/index.css"
 
 type Tool = "free" | "rect" | "arrow" | "line" | "circle" | "ellipse" | "sparkle"
@@ -26,6 +40,14 @@ type Stroke = {
   brush: LiveDrawBrush
 }
 
+/** The closing animation: every stroke is pulled back to where it began. */
+type Outro = {
+  startedAt: number
+  strokes: { stroke: Stroke; outline: Outline; delay: number; head: Point }[]
+  sparks: Sparks
+  done: () => void
+}
+
 type Indicator = {
   brush: LiveDrawBrush
   settings: readonly BrushSetting[]
@@ -36,6 +58,8 @@ type Indicator = {
 const WHEEL_NOTCH = 40
 const INDICATOR_MS = 1200
 const SAVE_DELAY_MS = 300
+/** Closes the overlay even if the closing animation gets no frames. */
+const OUTRO_TIMEOUT_MS = OUTRO_MS + 500
 
 function modifierDown(event: PointerEvent | React.PointerEvent, modifier: LiveDrawModifier) {
   switch (modifier) {
@@ -64,6 +88,8 @@ function Overlay() {
   const startedAt = useRef(performance.now())
   const sparkle = useRef<Point | null>(null)
   const brushRef = useRef<LiveDrawBrush | null>(null)
+  const closing = useRef(false)
+  const outroRef = useRef<Outro | null>(null)
   const saveTimer = useRef<number | null>(null)
   const indicatorTimer = useRef<number | undefined>(undefined)
   const [indicator, setIndicator] = useState<Indicator | null>(null)
@@ -80,10 +106,54 @@ function Overlay() {
     })
   }
 
-  // Ending the session destroys this window, so a pending save has to go first.
+  // Ending the session destroys this window, so a pending save has to go first. Windows
+  // animates the closing window, which visibly moves anything still on it, so it has to be
+  // empty by then.
   async function finish() {
-    await saveBrush()
+    if (closing.current) {
+      return
+    }
+    closing.current = true
+    window.clearTimeout(indicatorTimer.current)
+    setIndicatorVisible(false)
+    await Promise.all([saveBrush(), playOutro()])
+    setIndicator(null)
+    await emptyFrameShown()
     await endLiveDraw()
+  }
+
+  function playOutro(): Promise<void> {
+    const strokes = currentRef.current
+      ? [...strokesRef.current, currentRef.current]
+      : strokesRef.current
+    const visible = strokes.flatMap((stroke) => {
+      const outline = strokeOutline(stroke)
+      return outline ? [{ stroke, outline }] : []
+    })
+    strokesRef.current = []
+    currentRef.current = null
+    sparkle.current = null
+    if (visible.length === 0 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => {
+      const done = () => {
+        outroRef.current = null
+        resolve()
+      }
+      window.setTimeout(done, OUTRO_TIMEOUT_MS)
+      outroRef.current = {
+        startedAt: performance.now(),
+        strokes: visible.map(({ stroke, outline }, index) => ({
+          stroke,
+          outline,
+          delay: unwindDelay(index, visible.length),
+          head: pointAt(outline, outline.length),
+        })),
+        sparks: new Sparks(),
+        done,
+      }
+    })
   }
 
   function changeBrush(
@@ -136,6 +206,9 @@ function Overlay() {
     let pendingSetting: BrushSetting | null = null
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
+      if (closing.current) {
+        return
+      }
       const brush = brushRef.current
       // Shift turns vertical scrolling into horizontal scrolling on some platforms.
       const delta = event.deltaY || event.deltaX
@@ -183,6 +256,9 @@ function Overlay() {
           }
           if (currentRef.current) {
             paintStroke(ctx, currentRef.current, session, elapsed)
+          }
+          if (outroRef.current) {
+            paintOutro(ctx, outroRef.current, session, elapsed, now)
           }
           if (sparkle.current && session.sparkleEnabled) {
             drawSparklePulse(
@@ -255,6 +331,9 @@ function Overlay() {
         onMouseDown={(event) => {
           if (event.button === 1) {
             event.preventDefault()
+            if (closing.current) {
+              return
+            }
             changeBrush(
               session.defaultBrush,
               BRUSH_SETTINGS,
@@ -263,7 +342,7 @@ function Overlay() {
           }
         }}
         onPointerDown={(event) => {
-          if (event.button === 1) {
+          if (event.button === 1 || closing.current) {
             return
           }
           const tool = toolFromEvent(event)
@@ -424,6 +503,108 @@ function paintStroke(
       saturation,
     )
   }
+}
+
+/** The path a stroke unwinds along, or null when the stroke is too small to be painted. */
+function strokeOutline(stroke: Stroke): Outline | null {
+  const { tool, points, rect } = stroke
+  let path: Point[] = []
+  if (tool === "free") {
+    path = smoothPoints(points)
+  } else if (tool === "line" || tool === "arrow") {
+    path = points
+  } else if (tool === "rect" && rect) {
+    const { x, y, width, height } = rect
+    path = [
+      { x, y },
+      { x: x + width, y },
+      { x: x + width, y: y + height },
+      { x, y: y + height },
+      { x, y },
+    ]
+  } else if ((tool === "circle" || tool === "ellipse") && rect) {
+    const { x, y, width, height } = tool === "circle" ? square(rect) : rect
+    path = ellipsePoints(x + width / 2, y + height / 2, width / 2, height / 2)
+  }
+  const outline = outlineOf(path)
+  return outline.length < 1 ? null : outline
+}
+
+function paintOutro(
+  ctx: CanvasRenderingContext2D,
+  outro: Outro,
+  session: LiveDrawInit,
+  sessionElapsed: number,
+  now: number,
+) {
+  const outroElapsed = now - outro.startedAt
+  if (outroElapsed >= OUTRO_MS) {
+    outro.done()
+    return
+  }
+  for (const item of outro.strokes) {
+    const { stroke, outline } = item
+    const { thickness } = stroke.brush
+    const saturation = stroke.brush.saturation / 100
+    const elapsed = sessionElapsed * (stroke.brush.speed / 100)
+    const own = outroElapsed - item.delay
+    const share = remainingShare(own)
+    if (share === 1) {
+      paintStroke(ctx, stroke, session, sessionElapsed)
+    } else if (share > 0 && stroke.tool === "arrow") {
+      paintArrowUntil(ctx, stroke, outline, share, session, sessionElapsed)
+    } else if (share > 0) {
+      drawAnimatedPath(
+        ctx,
+        (context) => traceUntil(context, outline, outline.length * share),
+        boundsOfPoints(outline.points),
+        elapsed,
+        session.intensity,
+        thickness,
+        saturation,
+      )
+    }
+    const head = pointAt(outline, outline.length * share)
+    outro.sparks.emit(item.head, head, now, thickness, elapsed, session.intensity, saturation)
+    item.head = head
+    drawCometHead(ctx, head, headStrength(own), thickness, elapsed, session.intensity, saturation)
+  }
+  outro.sparks.draw(ctx, now)
+}
+
+/** Cuts the arrow across its shaft, so it keeps its shape while it disappears into the tip. */
+function paintArrowUntil(
+  ctx: CanvasRenderingContext2D,
+  stroke: Stroke,
+  outline: Outline,
+  share: number,
+  session: LiveDrawInit,
+  sessionElapsed: number,
+) {
+  const [tip] = outline.points
+  const tail = outline.points[outline.points.length - 1]
+  // Room for the glow around the arrow.
+  const margin = 40 + stroke.brush.thickness * 4
+  const reach = outline.length + margin
+  const angle = Math.atan2(tail.y - tip.y, tail.x - tip.x)
+  ctx.save()
+  ctx.translate(tip.x, tip.y)
+  ctx.rotate(angle)
+  ctx.beginPath()
+  ctx.rect(-margin, -reach, margin + outline.length * share, reach * 2)
+  ctx.rotate(-angle)
+  ctx.translate(-tip.x, -tip.y)
+  ctx.clip()
+  paintStroke(ctx, stroke, session, sessionElapsed)
+  ctx.restore()
+}
+
+/** Resolves once a frame painted after this call is on screen, or shortly after without one. */
+function emptyFrameShown(): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, 150)
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  })
 }
 
 function buildTaperedArrowPath(
