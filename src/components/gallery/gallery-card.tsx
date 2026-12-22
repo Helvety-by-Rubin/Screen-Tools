@@ -159,15 +159,20 @@ export const GalleryCard = memo(function GalleryCard({
         </span>
         {list ? (
           <>
-            <span className="min-w-0 flex-1 truncate text-sm">{item.fileName}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm">{item.fileName}</span>
+              <span className="block truncate text-xs text-muted-foreground tabular-nums lg:hidden">
+                {item.modifiedDisplay}
+              </span>
+            </span>
             {item.edited ? <Badge variant="secondary">Edited</Badge> : null}
-            <span className="hidden w-24 shrink-0 text-xs text-muted-foreground tabular-nums lg:block">
+            <span className="hidden w-24 shrink-0 text-xs text-muted-foreground tabular-nums xl:block">
               {dimensions(item)}
             </span>
-            <span className="w-16 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+            <span className="hidden w-16 shrink-0 text-right text-xs text-muted-foreground tabular-nums lg:block">
               {formatBytes(item.sizeBytes)}
             </span>
-            <span className="w-32 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+            <span className="hidden w-32 shrink-0 text-right text-xs text-muted-foreground tabular-nums lg:block">
               {item.modifiedDisplay}
             </span>
           </>

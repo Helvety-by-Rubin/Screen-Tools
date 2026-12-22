@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use chrono::{DateTime, Local, NaiveDate};
+use chrono::{DateTime, Local};
 use image::imageops::FilterType;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -14,15 +14,6 @@ use crate::capture::{jpeg_bytes_public, jpeg_data_url_from_bytes};
 use crate::error::{AppError, AppResult};
 use crate::settings::{SettingsStore, resolve_save_folder};
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum GallerySection {
-    Today,
-    Yesterday,
-    LastWeek,
-    Older,
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GalleryItem {
@@ -30,7 +21,6 @@ pub struct GalleryItem {
     pub file_name: String,
     pub modified_display: String,
     pub relative_age: String,
-    pub section: GallerySection,
     pub modified_unix: i64,
     pub size_bytes: u64,
     /// Zero when the PNG header cannot be read.
@@ -81,7 +71,6 @@ pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<Ga
                 .unwrap_or_default(),
             modified_display: datetime.format("%d.%m.%Y %H:%M").to_string(),
             relative_age: relative_age(age.num_seconds()),
-            section: section_for(now.date_naive(), datetime.date_naive()),
             modified_unix: datetime.timestamp(),
             size_bytes: metadata.len(),
             width,
@@ -303,15 +292,6 @@ fn is_editor_export(stem: &str) -> bool {
         .any(|suffix| base.ends_with(suffix))
 }
 
-fn section_for(today: NaiveDate, day: NaiveDate) -> GallerySection {
-    match today.signed_duration_since(day).num_days() {
-        ..=0 => GallerySection::Today,
-        1 => GallerySection::Yesterday,
-        2..=7 => GallerySection::LastWeek,
-        _ => GallerySection::Older,
-    }
-}
-
 fn relative_age(seconds: i64) -> String {
     if seconds < 60 {
         "just now".into()
@@ -327,17 +307,6 @@ fn relative_age(seconds: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sections_follow_calendar_days() {
-        let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
-        let day = |ago| today - chrono::Duration::days(ago);
-        assert_eq!(section_for(today, day(-1)), GallerySection::Today);
-        assert_eq!(section_for(today, day(0)), GallerySection::Today);
-        assert_eq!(section_for(today, day(1)), GallerySection::Yesterday);
-        assert_eq!(section_for(today, day(7)), GallerySection::LastWeek);
-        assert_eq!(section_for(today, day(8)), GallerySection::Older);
-    }
 
     #[test]
     fn recognizes_editor_exports() {

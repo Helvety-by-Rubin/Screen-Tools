@@ -1,7 +1,6 @@
 export type ScreenshotBorderIntensity = "subtle" | "balanced" | "bold"
 export type ScreenshotQualityMode = "fast" | "optimized" | "heavy"
 export type LiveDrawModifier = "shift" | "control" | "win" | "alt" | "none"
-export type GallerySection = "today" | "yesterday" | "lastWeek" | "older"
 
 export type HotkeySettings = {
   modifiers: number
@@ -70,7 +69,6 @@ export type GalleryItem = {
   fileName: string
   modifiedDisplay: string
   relativeAge: string
-  section: GallerySection
   modifiedUnix: number
   sizeBytes: number
   width: number

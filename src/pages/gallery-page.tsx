@@ -19,6 +19,7 @@ import { toast } from "sonner"
 
 import { CapturePreview } from "@/components/gallery/capture-preview"
 import { GalleryCard, type CardActions } from "@/components/gallery/gallery-card"
+import { GalleryTimeline, groupElementId } from "@/components/gallery/gallery-timeline"
 import { GalleryToolbar } from "@/components/gallery/gallery-toolbar"
 import { RenameDialog } from "@/components/gallery/rename-dialog"
 import { SelectionBar } from "@/components/gallery/selection-bar"
@@ -160,6 +161,9 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [menuPaths, setMenuPaths] = useState<string[]>([])
 
+  const [headerHeight, setHeaderHeight] = useState(0)
+
+  const headerRef = useRef<HTMLElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const anchorRef = useRef<string | null>(null)
   const refreshIdRef = useRef(0)
@@ -188,6 +192,15 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
       void unlisten.then((fn) => fn())
     }
   }, [refresh])
+
+  useEffect(() => {
+    const header = headerRef.current
+    if (!header) return
+    // Its height changes when the toolbar wraps.
+    const observer = new ResizeObserver(() => setHeaderHeight(header.offsetHeight))
+    observer.observe(header)
+    return () => observer.disconnect()
+  }, [])
 
   const groups = useMemo(
     () => groupItems(sortItems(filterItems(items, filters), prefs.sort), prefs.sort),
@@ -421,7 +434,10 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
 
   return (
     <div className="flex min-h-svh flex-col gap-6 px-6 pb-6">
-      <header className="sticky top-0 z-20 -mx-6 flex flex-col gap-4 border-b bg-background px-6 pt-6 pb-4">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-20 -mx-6 flex flex-col gap-4 border-b bg-background px-6 pt-6 pb-4"
+      >
         {selecting ? (
           <SelectionBar
             selected={selected}
@@ -516,121 +532,136 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
       ) : null}
 
       {visible.length > 0 ? (
-        <ContextMenu>
-          <ContextMenuTrigger
-            className="flex flex-1 flex-col gap-6"
-            onContextMenuCapture={(event) => {
-              const path = (event.target as HTMLElement).closest<HTMLElement>("[data-capture]")
-                ?.dataset.capture
-              const inSelection = selected.some((item) => item.path === path)
-              setMenuPaths(inSelection ? selected.map((item) => item.path) : path ? [path] : [])
-            }}
-          >
-            {groups.map((group) => {
-              const count = group.items.filter((item) => selection.has(item.path)).length
-              const all = count === group.items.length
-              return (
-                <section key={group.id} aria-label={group.label} className="flex flex-col gap-3">
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      checked={all}
-                      indeterminate={count > 0 && !all}
-                      aria-label={`Select all in ${group.label}`}
-                      onCheckedChange={() => toggleGroup(group.items, !all)}
-                    />
-                    <h2 className="text-sm font-medium text-muted-foreground">
-                      {group.label}
-                      <span className="font-normal tabular-nums"> · {group.items.length}</span>
-                    </h2>
-                  </div>
-                  <div role="list" className={LAYOUTS[prefs.view]}>
-                    {group.items.map((item) => (
-                      <GalleryCard
-                        key={item.path}
-                        item={item}
-                        view={prefs.view}
-                        selected={selection.has(item.path)}
-                        selecting={selecting}
-                        tabStop={item.path === tabStop}
-                        actions={actions}
+        <div className="flex flex-1 gap-4">
+          {groups.length > 1 ? (
+            <GalleryTimeline
+              groups={groups}
+              headerHeight={headerHeight}
+              onJump={(group) => setFocusedPath(group.items[0]?.path ?? null)}
+            />
+          ) : null}
+          <ContextMenu>
+            <ContextMenuTrigger
+              className="flex min-w-0 flex-1 flex-col gap-6"
+              onContextMenuCapture={(event) => {
+                const path = (event.target as HTMLElement).closest<HTMLElement>("[data-capture]")
+                  ?.dataset.capture
+                const inSelection = selected.some((item) => item.path === path)
+                setMenuPaths(inSelection ? selected.map((item) => item.path) : path ? [path] : [])
+              }}
+            >
+              {groups.map((group) => {
+                const count = group.items.filter((item) => selection.has(item.path)).length
+                const all = count === group.items.length
+                return (
+                  <section
+                    key={group.id}
+                    id={groupElementId(group.id)}
+                    aria-label={group.label}
+                    className="flex flex-col gap-3"
+                    style={{ scrollMarginTop: headerHeight + 24 }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        checked={all}
+                        indeterminate={count > 0 && !all}
+                        aria-label={`Select all in ${group.label}`}
+                        onCheckedChange={() => toggleGroup(group.items, !all)}
                       />
-                    ))}
-                  </div>
-                </section>
-              )
-            })}
-            <p className={cn("text-xs text-muted-foreground", selecting && "invisible")}>
-              Click to edit, {MOD_KEY}click or Shift+click to select, Space to preview, Del to
-              delete.
-            </p>
-          </ContextMenuTrigger>
-          <ContextMenuContent className="min-w-56">
-            {menuPaths.length === 0 ? (
-              <ContextMenuGroup>
-                <ContextMenuItem onClick={openFolder}>
-                  <FolderOpenIcon />
-                  Open folder
-                </ContextMenuItem>
-                <ContextMenuItem onClick={selectAll}>
-                  <ListChecksIcon />
-                  Select all
-                  <ContextMenuShortcut>{MOD_KEY}A</ContextMenuShortcut>
-                </ContextMenuItem>
-                <ContextMenuItem onClick={() => void refresh()}>
-                  <RefreshCwIcon />
-                  Refresh
-                  <ContextMenuShortcut>F5</ContextMenuShortcut>
-                </ContextMenuItem>
-              </ContextMenuGroup>
-            ) : (
-              <>
+                      <h2 className="text-sm font-medium text-muted-foreground">
+                        {group.label}
+                        <span className="font-normal tabular-nums"> · {group.items.length}</span>
+                      </h2>
+                    </div>
+                    <div role="list" className={LAYOUTS[prefs.view]}>
+                      {group.items.map((item) => (
+                        <GalleryCard
+                          key={item.path}
+                          item={item}
+                          view={prefs.view}
+                          selected={selection.has(item.path)}
+                          selecting={selecting}
+                          tabStop={item.path === tabStop}
+                          actions={actions}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )
+              })}
+              <p className={cn("text-xs text-muted-foreground", selecting && "invisible")}>
+                Click to edit, {MOD_KEY}click or Shift+click to select, Space to preview, Del to
+                delete.
+              </p>
+            </ContextMenuTrigger>
+            <ContextMenuContent className="min-w-56">
+              {menuPaths.length === 0 ? (
                 <ContextMenuGroup>
-                  {menuItem ? (
-                    <>
-                      <ContextMenuItem onClick={() => edit(menuItem.path)}>
-                        <PencilIcon />
-                        Open in editor
-                      </ContextMenuItem>
-                      <ContextMenuItem onClick={() => setPreviewPath(menuItem.path)}>
-                        <ExpandIcon />
-                        Preview
-                        <ContextMenuShortcut>Space</ContextMenuShortcut>
-                      </ContextMenuItem>
-                      <ContextMenuItem onClick={() => copyImage(menuItem.path)}>
-                        <CopyIcon />
-                        Copy image
-                        <ContextMenuShortcut>{MOD_KEY}C</ContextMenuShortcut>
-                      </ContextMenuItem>
-                    </>
-                  ) : null}
-                  <ContextMenuItem onClick={() => copyFiles(menuPaths)}>
-                    <FilesIcon />
-                    {menuItem ? "Copy file" : `Copy ${menuPaths.length} files`}
+                  <ContextMenuItem onClick={openFolder}>
+                    <FolderOpenIcon />
+                    Open folder
                   </ContextMenuItem>
-                  <ContextMenuItem onClick={() => reveal(menuPaths)}>
-                    <FolderSearchIcon />
-                    Show in folder
+                  <ContextMenuItem onClick={selectAll}>
+                    <ListChecksIcon />
+                    Select all
+                    <ContextMenuShortcut>{MOD_KEY}A</ContextMenuShortcut>
                   </ContextMenuItem>
-                  {menuItem ? (
-                    <ContextMenuItem onClick={() => setRenaming(menuItem)}>
-                      <TextCursorInputIcon />
-                      Rename
-                      <ContextMenuShortcut>F2</ContextMenuShortcut>
+                  <ContextMenuItem onClick={() => void refresh()}>
+                    <RefreshCwIcon />
+                    Refresh
+                    <ContextMenuShortcut>F5</ContextMenuShortcut>
+                  </ContextMenuItem>
+                </ContextMenuGroup>
+              ) : (
+                <>
+                  <ContextMenuGroup>
+                    {menuItem ? (
+                      <>
+                        <ContextMenuItem onClick={() => edit(menuItem.path)}>
+                          <PencilIcon />
+                          Open in editor
+                        </ContextMenuItem>
+                        <ContextMenuItem onClick={() => setPreviewPath(menuItem.path)}>
+                          <ExpandIcon />
+                          Preview
+                          <ContextMenuShortcut>Space</ContextMenuShortcut>
+                        </ContextMenuItem>
+                        <ContextMenuItem onClick={() => copyImage(menuItem.path)}>
+                          <CopyIcon />
+                          Copy image
+                          <ContextMenuShortcut>{MOD_KEY}C</ContextMenuShortcut>
+                        </ContextMenuItem>
+                      </>
+                    ) : null}
+                    <ContextMenuItem onClick={() => copyFiles(menuPaths)}>
+                      <FilesIcon />
+                      {menuItem ? "Copy file" : `Copy ${menuPaths.length} files`}
                     </ContextMenuItem>
-                  ) : null}
-                </ContextMenuGroup>
-                <ContextMenuSeparator />
-                <ContextMenuGroup>
-                  <ContextMenuItem variant="destructive" onClick={() => requestDelete(menuPaths)}>
-                    <Trash2Icon />
-                    {menuItem ? "Delete" : `Delete ${menuPaths.length} captures`}
-                    <ContextMenuShortcut>Del</ContextMenuShortcut>
-                  </ContextMenuItem>
-                </ContextMenuGroup>
-              </>
-            )}
-          </ContextMenuContent>
-        </ContextMenu>
+                    <ContextMenuItem onClick={() => reveal(menuPaths)}>
+                      <FolderSearchIcon />
+                      Show in folder
+                    </ContextMenuItem>
+                    {menuItem ? (
+                      <ContextMenuItem onClick={() => setRenaming(menuItem)}>
+                        <TextCursorInputIcon />
+                        Rename
+                        <ContextMenuShortcut>F2</ContextMenuShortcut>
+                      </ContextMenuItem>
+                    ) : null}
+                  </ContextMenuGroup>
+                  <ContextMenuSeparator />
+                  <ContextMenuGroup>
+                    <ContextMenuItem variant="destructive" onClick={() => requestDelete(menuPaths)}>
+                      <Trash2Icon />
+                      {menuItem ? "Delete" : `Delete ${menuPaths.length} captures`}
+                      <ContextMenuShortcut>Del</ContextMenuShortcut>
+                    </ContextMenuItem>
+                  </ContextMenuGroup>
+                </>
+              )}
+            </ContextMenuContent>
+          </ContextMenu>
+        </div>
       ) : null}
 
       <CapturePreview

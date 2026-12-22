@@ -1,4 +1,4 @@
-import type { GalleryItem, GallerySection } from "@/lib/types"
+import type { GalleryItem } from "@/lib/types"
 
 export type DateFilter = "any" | "today" | "week" | "month"
 export type KindFilter = "all" | "captured" | "edited"
@@ -19,7 +19,20 @@ export type GalleryPrefs = {
 export type GalleryGroup = {
   id: string
   label: string
+  /** Set for the calendar months that the timeline lists under their year. */
+  month?: { year: number; name: string }
   items: GalleryItem[]
+}
+
+/** A stop on the timeline: one group, or a year standing for its months. */
+export type TimelineEntry = {
+  id: string
+  kind: "group" | "year"
+  label: string
+  /** The label in full, for a month that is listed under its year. */
+  name: string
+  count: number
+  target: GalleryGroup
 }
 
 export const NO_FILTERS: GalleryFilters = { query: "", date: "any", kind: "all" }
@@ -42,13 +55,6 @@ export const SORT_LABELS: Record<SortOrder, string> = {
   oldest: "Oldest first",
   name: "Name",
   largest: "Largest first",
-}
-
-const SECTION_LABELS: Record<GallerySection, string> = {
-  today: "Today",
-  yesterday: "Yesterday",
-  lastWeek: "Last week",
-  older: "Older",
 }
 
 const DATE_FILTER_DAYS: Record<Exclude<DateFilter, "any">, number> = {
@@ -94,23 +100,74 @@ export function sortItems(items: GalleryItem[], sort: SortOrder) {
   })
 }
 
+const monthName = new Intl.DateTimeFormat("en", { month: "long" })
+
+/** Days since the epoch of the local calendar day, unaffected by daylight saving time. */
+function dayNumber(date: Date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000
+}
+
+/** The period a capture belongs to. Weeks start on Monday. */
+function periodOf(date: Date, now: Date): Omit<GalleryGroup, "items"> {
+  const today = dayNumber(now)
+  const day = dayNumber(date)
+  const monday = today - ((now.getDay() + 6) % 7)
+  if (day >= today) return { id: "today", label: "Today" }
+  if (day === today - 1) return { id: "yesterday", label: "Yesterday" }
+  if (day >= monday) return { id: "this-week", label: "This week" }
+  if (day >= monday - 7) return { id: "last-week", label: "Last week" }
+
+  const year = date.getFullYear()
+  const month = date.getMonth()
+  const monthsAgo = (now.getFullYear() - year) * 12 + now.getMonth() - month
+  if (monthsAgo === 0) return { id: "this-month", label: "This month" }
+  if (monthsAgo === 1) return { id: "last-month", label: "Last month" }
+  const name = monthName.format(date)
+  return { id: `${year}-${month + 1}`, label: `${name} ${year}`, month: { year, name } }
+}
+
 /** Date headings only make sense while the captures are in date order. */
-export function groupItems(sorted: GalleryItem[], sort: SortOrder): GalleryGroup[] {
+export function groupItems(sorted: GalleryItem[], sort: SortOrder, now = new Date()): GalleryGroup[] {
   if (sorted.length === 0) return []
   if (sort === "name" || sort === "largest") {
     return [{ id: "all", label: SORT_LABELS[sort], items: sorted }]
   }
-  const groups = new Map<GallerySection, GalleryItem[]>()
+  const groups = new Map<string, GalleryGroup>()
   for (const item of sorted) {
-    const group = groups.get(item.section)
-    if (group) group.push(item)
-    else groups.set(item.section, [item])
+    const period = periodOf(new Date(item.modifiedUnix * 1000), now)
+    const group = groups.get(period.id)
+    if (group) group.items.push(item)
+    else groups.set(period.id, { ...period, items: [item] })
   }
-  return Array.from(groups, ([section, items]) => ({
-    id: section,
-    label: SECTION_LABELS[section],
-    items,
-  }))
+  return [...groups.values()]
+}
+
+/** The groups in order, with only the year being viewed, or else the first, opened into months. */
+export function timelineEntries(groups: GalleryGroup[], active?: GalleryGroup): TimelineEntry[] {
+  const openYear = active?.month?.year ?? groups.find((group) => group.month)?.month?.year
+  const entries: TimelineEntry[] = []
+  let yearEntry: TimelineEntry | undefined
+  for (const group of groups) {
+    const count = group.items.length
+    if (group.month) {
+      const year = String(group.month.year)
+      if (yearEntry?.label === year) yearEntry.count += count
+      else {
+        yearEntry = { id: `year-${year}`, kind: "year", label: year, name: year, count, target: group }
+        entries.push(yearEntry)
+      }
+      if (group.month.year !== openYear) continue
+    }
+    entries.push({
+      id: group.id,
+      kind: "group",
+      label: group.month?.name ?? group.label,
+      name: group.label,
+      count,
+      target: group,
+    })
+  }
+  return entries
 }
 
 export function dimensions(item: GalleryItem) {
