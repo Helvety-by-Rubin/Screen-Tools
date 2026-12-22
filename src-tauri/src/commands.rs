@@ -250,9 +250,14 @@ pub fn save_editor_export(
     data_url: String,
     suffix: String,
     copy: bool,
+    overwrite: bool,
 ) -> AppResult<compose::ExportResult> {
     let png = compose::png_from_data_url(&data_url)?;
-    let output = compose::write_editor_export(&path, &png, &suffix)?;
+    let output = if overwrite {
+        compose::overwrite_source(&path, &png)?
+    } else {
+        compose::write_editor_export(&path, &png, &suffix)?
+    };
     gallery::emit_changed(&app);
     let copied = copy
         && crate::clipboard::copy_png(&png)

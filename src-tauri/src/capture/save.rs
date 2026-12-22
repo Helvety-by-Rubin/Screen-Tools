@@ -14,12 +14,7 @@ pub fn write_png_unique(folder: &Path, png: &[u8]) -> AppResult<PathBuf> {
         path = folder.join(format!("{stem}_{suffix}.png"));
         suffix += 1;
     }
-    let temp = path.with_extension("png.tmp");
-    std::fs::write(&temp, png)?;
-    if let Err(error) = std::fs::rename(&temp, &path) {
-        let _ = std::fs::remove_file(&temp);
-        return Err(error.into());
-    }
+    replace_png(&path, png)?;
     Ok(path)
 }
 
@@ -31,11 +26,16 @@ pub fn write_named_png(folder: &Path, stem: &str, png: &[u8]) -> AppResult<PathB
         path = folder.join(format!("{stem}_{suffix}.png"));
         suffix += 1;
     }
+    replace_png(&path, png)?;
+    Ok(path)
+}
+
+/// Writes through a temporary file, so a failed write keeps an existing image intact.
+pub fn replace_png(path: &Path, png: &[u8]) -> AppResult<()> {
     let temp = path.with_extension("png.tmp");
-    std::fs::write(&temp, png)?;
-    if let Err(error) = std::fs::rename(&temp, &path) {
+    if let Err(error) = std::fs::write(&temp, png).and_then(|()| std::fs::rename(&temp, path)) {
         let _ = std::fs::remove_file(&temp);
         return Err(error.into());
     }
-    Ok(path)
+    Ok(())
 }

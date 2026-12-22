@@ -198,3 +198,9 @@ export function normalizeArrowStyle(value: string | undefined): ArrowFormStyle {
 export function normalizeMagnifierShape(value: string | undefined): MagnifierShape {
   return value === "Square" || value === "Rectangle" ? "Rectangle" : "Circle"
 }
+
+export type SaveOptions = {
+  copy: boolean
+  /** Replace the opened image instead of saving a new one next to it. */
+  overwrite: boolean
+}

@@ -127,8 +127,15 @@ export function saveEditorExport(
   dataUrl: string,
   suffix: string,
   copy: boolean,
+  overwrite: boolean,
 ) {
-  return invoke<{ path: string; copied: boolean }>("save_editor_export", { path, dataUrl, suffix, copy })
+  return invoke<{ path: string; copied: boolean }>("save_editor_export", {
+    path,
+    dataUrl,
+    suffix,
+    copy,
+    overwrite,
+  })
 }
 
 export function appVersion() {

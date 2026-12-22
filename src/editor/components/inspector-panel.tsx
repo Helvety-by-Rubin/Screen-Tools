@@ -57,6 +57,7 @@ import {
   type Layer,
   type MagnifierShape,
   type SampledColor,
+  type SaveOptions,
 } from "../types"
 import { ColorPicker } from "./color-picker"
 
@@ -94,9 +95,37 @@ type InspectorPanelProps = {
   sampledColor: SampledColor | null
   sampledHistory: SampledColor[]
   onCopyColorValue: (value: string, label: string) => void
-  onSave: (copy: boolean) => void
+  onSave: (options: SaveOptions) => void
   isSaving: boolean
 }
+
+const SAVE_ACTIONS: (SaveOptions & { label: string; title: string; isDefault?: boolean })[] = [
+  {
+    label: "Save & close",
+    title: "Save as a new image (Ctrl+S)",
+    copy: false,
+    overwrite: false,
+  },
+  {
+    label: "Save, copy & close",
+    title: "Save as a new image and copy it (Ctrl+Shift+S)",
+    copy: true,
+    overwrite: false,
+    isDefault: true,
+  },
+  {
+    label: "Override & close",
+    title: "Replace the original image",
+    copy: false,
+    overwrite: true,
+  },
+  {
+    label: "Override, copy & close",
+    title: "Replace the original image and copy it",
+    copy: true,
+    overwrite: true,
+  },
+]
 
 function firstValue(value: number | readonly number[], fallback: number): number {
   return typeof value === "number" ? value : (value[0] ?? fallback)
@@ -162,7 +191,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
   const outW = Math.max(1, Math.round((sourceW * scale) / 100))
   const outH = Math.max(1, Math.round((sourceH * scale) / 100))
 
-  const saveLabelSuffix =
+  const outputChange =
     crop && scale < 100
       ? "cropped & resized"
       : crop
@@ -647,26 +676,27 @@ export function InspectorPanel(props: InspectorPanelProps) {
 
       {/* Sticky Export Footer */}
       <footer className="flex shrink-0 flex-col gap-2 border-t border-border/80 bg-card/90 p-3.5 backdrop-blur-md">
-        <Button
-          disabled={isSaving}
-          className="w-full font-medium"
-          onClick={() => onSave(true)}
-        >
-          <SaveIcon className="size-4" data-icon="inline-start" />
-          {isSaving
-            ? "Saving…"
-            : saveLabelSuffix
-              ? `Save ${saveLabelSuffix}, copy & close`
-              : "Save, copy & close"}
-        </Button>
-        <Button
-          variant="outline"
-          disabled={isSaving}
-          className="w-full"
-          onClick={() => onSave(false)}
-        >
-          {saveLabelSuffix ? `Save ${saveLabelSuffix} & close` : "Save & close"}
-        </Button>
+        {outputChange ? (
+          <p className="text-xs text-muted-foreground">The saved image will be {outputChange}.</p>
+        ) : null}
+        {SAVE_ACTIONS.map(({ label, title, isDefault, ...options }) => (
+          <Button
+            key={label}
+            variant={isDefault ? "default" : "outline"}
+            disabled={isSaving}
+            title={title}
+            className={isDefault ? "w-full font-medium" : "w-full"}
+            onClick={() => onSave(options)}
+          >
+            {isDefault ? <SaveIcon className="size-4" data-icon="inline-start" /> : null}
+            {isDefault && isSaving ? "Saving…" : label}
+            {isDefault ? (
+              <span className="rounded bg-primary-foreground/15 px-1.5 py-0.5 text-[10px] font-medium">
+                Default
+              </span>
+            ) : null}
+          </Button>
+        ))}
       </footer>
     </aside>
   )

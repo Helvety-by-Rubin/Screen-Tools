@@ -256,7 +256,7 @@ pub fn emit_changed(app: &AppHandle) {
     let _ = app.emit("gallery-changed", ());
 }
 
-fn is_png(path: &Path) -> bool {
+pub fn is_png(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))

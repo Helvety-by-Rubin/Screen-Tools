@@ -60,6 +60,7 @@ import {
   type MagnifierPart,
   type Point,
   type SampledColor,
+  type SaveOptions,
 } from "./types"
 
 type BaseImage = {
@@ -895,7 +896,7 @@ function EditorApp() {
   )
 
   const flattenAndSave = useCallback(
-    async (copy: boolean) => {
+    async ({ copy, overwrite }: SaveOptions) => {
       if (!base || isSaving) return
       setIsSaving(true)
       try {
@@ -906,13 +907,20 @@ function EditorApp() {
         }
         const dataUrl = out.toDataURL("image/png")
         const exported = snapshotRef.current
-        const output = await saveEditorExport(path, dataUrl, suffixFor(crop, scale), copy)
+        const output = await saveEditorExport(
+          path,
+          dataUrl,
+          suffixFor(crop, scale),
+          copy,
+          overwrite,
+        )
         savedSnapshotRef.current = exported
+        const done = overwrite ? "Overrode" : "Saved"
         if (copy && !output.copied) {
-          toast.warning(`Saved ${output.path}, but could not copy it to the clipboard`)
+          toast.warning(`${done} ${output.path}, but could not copy it to the clipboard`)
           return
         }
-        toast.success(copy ? `Saved & copied ${output.path}` : `Saved ${output.path}`)
+        toast.success(`${done}${copy ? " & copied" : ""} ${output.path}`)
         await getCurrentWebviewWindow().close()
       } catch (error) {
         toast.error(errorMessage(error, "Could not save the image"))
@@ -982,7 +990,7 @@ function EditorApp() {
       }
       if (ctrl && key === "s") {
         event.preventDefault()
-        void flattenAndSave(event.shiftKey)
+        void flattenAndSave({ copy: event.shiftKey, overwrite: false })
         return
       }
       if (ctrl && key === "0") {
@@ -1638,7 +1646,7 @@ function EditorApp() {
               .then(() => toast.success(`Copied ${label}: ${value}`))
               .catch(() => toast.error("Could not copy to clipboard"))
           }}
-          onSave={(copy) => void flattenAndSave(copy)}
+          onSave={(options) => void flattenAndSave(options)}
           isSaving={isSaving}
         />
       </div>
@@ -1663,7 +1671,7 @@ function EditorApp() {
               disabled={isSaving}
               onClick={() => {
                 setConfirmClose(false)
-                void flattenAndSave(false)
+                void flattenAndSave({ copy: false, overwrite: false })
               }}
             >
               Save
