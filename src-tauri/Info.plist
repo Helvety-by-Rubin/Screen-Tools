@@ -4,7 +4,5 @@
 <dict>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Helvety Screen Tools freezes your displays so you can capture a window or region.</string>
-	<key>NSAccessibilityUsageDescription</key>
-	<string>Helvety Screen Tools uses Accessibility to listen for global screenshot and Live Draw chords.</string>
 </dict>
 </plist>

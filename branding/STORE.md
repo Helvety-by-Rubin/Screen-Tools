@@ -37,7 +37,7 @@ GitHub NSIS builds keep `downloadBootstrapper` WebView2 so machines without the 
 
 GitHub DMG is unsigned until Developer ID secrets exist in CI.
 
-- `src-tauri/Info.plist` — Screen Recording and Accessibility usage strings
+- `src-tauri/Info.plist` — Screen Recording usage string
 - `src-tauri/entitlements.plist` — hardened-runtime JIT entitlements for WKWebView
 - Notarization (`APPLE_ID`, `APPLE_CERTIFICATE`, `APPLE_PASSWORD` / API key) is not configured
 - Mac App Store is a separate sandbox track and is out of scope here
