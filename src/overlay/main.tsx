@@ -6,17 +6,23 @@ import {
   commitSelection,
   errorMessage,
   overlayBootstrap,
+  overlayPixels,
   overlayPollCancel,
 } from "@/lib/api"
-import { dimOutside, drawCrosshair, drawSnapRect, hitSnap } from "@/lib/chrome"
-import type { OverlayInit, Rect } from "@/lib/types"
+import { dimOutside, drawCrosshair, drawSnapRect, hitSnap, sampleAccentColor } from "@/lib/chrome"
+import type { MonitorOverlay, OverlayInit, Rect } from "@/lib/types"
 import "@/index.css"
+
+import { drawLoupe, patchCovers, patchFromBytes, type PixelPatch } from "./loupe"
 
 function OverlayApp() {
   const [session, setSession] = useState<OverlayInit | null>(null)
   const [status, setStatus] = useState("Ready")
   const [saveError, setSaveError] = useState<string | null>(null)
   const cursorRef = useRef({ x: 0, y: 0 })
+  const pointerInsideRef = useRef(false)
+  const patchRef = useRef<PixelPatch | null>(null)
+  const patchLoadingRef = useRef(false)
   const dragRef = useRef<{ start: Rect; current: Rect } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageRef = useRef<HTMLImageElement | null>(null)
@@ -74,6 +80,21 @@ function OverlayApp() {
     if (!session) {
       return
     }
+    // One request at a time; the frame after it lands asks again if the cursor moved on.
+    const loadPatch = (label: string, x: number, y: number) => {
+      if (patchLoadingRef.current || patchCovers(patchRef.current, x, y)) return
+      patchLoadingRef.current = true
+      void overlayPixels(label, x, y)
+        .then((bytes) => {
+          patchRef.current = patchFromBytes(bytes, x, y)
+        })
+        .catch(() => {
+          // The magnifier keeps showing the preview.
+        })
+        .finally(() => {
+          patchLoadingRef.current = false
+        })
+    }
     let frame = 0
     const tick = () => {
       const canvas = canvasRef.current
@@ -107,6 +128,20 @@ function OverlayApp() {
           drawCrosshair(ctx, cursor.x, cursor.y, width, height, elapsed, session.intensity)
           if (cssRect && cssRect.width > 2 && cssRect.height > 2) {
             drawSnapRect(ctx, cssRect, elapsed, session.intensity)
+          }
+          if (pointerInsideRef.current && imageRef.current) {
+            const x = Math.round(cursor.x)
+            const y = Math.round(cursor.y)
+            loadPatch(session.monitor.label, x, y)
+            drawLoupe(ctx, {
+              preview: imageRef.current,
+              patch: patchRef.current,
+              x,
+              y,
+              capture: captureRect(session.monitor, drag ? normalize(drag.start, drag.current) : null, snap),
+              uiScale: width / Math.max(1, canvas.clientWidth),
+              accent: sampleAccentColor(elapsed, session.intensity, 1),
+            })
           }
         }
       }
@@ -167,12 +202,16 @@ function OverlayApp() {
         onPointerMove={(event) => {
           const point = toImagePoint(event)
           cursorRef.current = { x: point.x, y: point.y }
+          pointerInsideRef.current = true
           if (dragRef.current) {
             dragRef.current = {
               start: dragRef.current.start,
               current: { x: point.imageX, y: point.imageY, width: 0, height: 0 },
             }
           }
+        }}
+        onPointerLeave={() => {
+          pointerInsideRef.current = false
         }}
         onPointerDown={(event) => {
           const point = toImagePoint(event)
@@ -187,15 +226,8 @@ function OverlayApp() {
           const dragged = drag
             ? normalize(drag.start, { x: point.imageX, y: point.imageY, width: 0, height: 0 })
             : null
-          const usedDrag = dragged && (dragged.width > 4 || dragged.height > 4)
           const snap = hitSnap(monitor.snapTargets, point.imageX, point.imageY)
-          const fallback: Rect = {
-            x: 0,
-            y: 0,
-            width: monitor.width,
-            height: monitor.height,
-          }
-          const rect = usedDrag ? dragged : snap ?? fallback
+          const rect = captureRect(monitor, dragged, snap)
           const mode = event.button === 2 ? "rightCommitContinue" : "leftCommitExit"
           dragRef.current = null
           commit(mode, rect)
@@ -220,6 +252,14 @@ function OverlayApp() {
       ) : null}
     </div>
   )
+}
+
+/** What releasing the button captures: the dragged region, else the window, else the monitor. */
+function captureRect(monitor: MonitorOverlay, dragged: Rect | null, snap: Rect | null): Rect {
+  if (dragged && (dragged.width > 4 || dragged.height > 4)) {
+    return dragged
+  }
+  return snap ?? { x: 0, y: 0, width: monitor.width, height: monitor.height }
 }
 
 function normalize(start: Rect, current: Rect): Rect {

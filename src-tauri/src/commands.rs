@@ -9,7 +9,6 @@ use crate::overlay::{self, ActiveOverlay};
 use crate::settings::{
     AppSettings, SettingsStore, ensure_save_folder_dir, resolve_save_folder, verify_writable_dir,
 };
-use crate::tray;
 
 #[tauri::command]
 pub fn get_settings(store: State<SettingsStore>) -> AppSettings {
@@ -196,6 +195,16 @@ pub fn overlay_bootstrap(
         .ok_or_else(|| crate::error::AppError::msg("Overlay session is not ready."))
 }
 
+#[tauri::command(async)]
+pub fn overlay_pixels(
+    app: AppHandle,
+    label: String,
+    x: i32,
+    y: i32,
+) -> AppResult<tauri::ipc::Response> {
+    capture::overlay_pixels(&app, &label, x, y).map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 pub fn livedraw_bootstrap(app: AppHandle) -> AppResult<crate::livedraw::LiveDrawInit> {
     app.state::<crate::livedraw::LiveDrawState>()
@@ -208,16 +217,6 @@ pub fn livedraw_bootstrap(app: AppHandle) -> AppResult<crate::livedraw::LiveDraw
 #[tauri::command]
 pub fn commit_selection(app: AppHandle, commit: SelectionCommit) -> AppResult<Option<String>> {
     capture::commit_selection(&app, commit)
-}
-
-#[tauri::command(async)]
-pub fn trigger_screenshot(app: AppHandle) -> AppResult<()> {
-    capture::start_screenshot_session(app)
-}
-
-#[tauri::command(async)]
-pub fn trigger_live_draw(app: AppHandle) -> AppResult<()> {
-    crate::livedraw::start_live_draw_session(app)
 }
 
 #[tauri::command]
@@ -254,11 +253,6 @@ pub fn save_editor_export(
 #[tauri::command]
 pub fn app_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
-}
-
-#[tauri::command]
-pub fn show_main_window(app: AppHandle) {
-    tray::show_main(&app);
 }
 
 #[tauri::command]

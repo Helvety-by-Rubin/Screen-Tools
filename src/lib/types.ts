@@ -108,8 +108,6 @@ export type OverlayInit = {
   intensity: ScreenshotBorderIntensity
 }
 
-export type SelectionCommitMode = "leftCommitExit" | "rightCommitContinue" | "cancel"
-
 export type LiveDrawInit = {
   x: number
   y: number

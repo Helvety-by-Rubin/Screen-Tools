@@ -89,6 +89,10 @@ export function overlayBootstrap(label: string) {
   return invoke<import("@/lib/types").OverlayInit>("overlay_bootstrap", { label })
 }
 
+export function overlayPixels(label: string, x: number, y: number) {
+  return invoke<ArrayBuffer>("overlay_pixels", { label, x, y })
+}
+
 export function livedrawBootstrap() {
   return invoke<import("@/lib/types").LiveDrawInit>("livedraw_bootstrap")
 }
@@ -102,14 +106,6 @@ export function commitSelection(commit: {
   height: number
 }) {
   return invoke<string | null>("commit_selection", { commit })
-}
-
-export function triggerScreenshot() {
-  return invoke<void>("trigger_screenshot")
-}
-
-export function triggerLiveDraw() {
-  return invoke<void>("trigger_live_draw")
 }
 
 export function endLiveDraw() {

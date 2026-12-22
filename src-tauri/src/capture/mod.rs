@@ -142,12 +142,7 @@ fn open_screenshot_session(app: &AppHandle) -> AppResult<()> {
         overlays: overlay_payloads,
     });
 
-    overlay::show_capture_overlays(
-        app,
-        &overlays,
-        settings.show_screenshot_overlay_instructions,
-        settings.screenshot_border_intensity,
-    )?;
+    overlay::show_capture_overlays(app, &overlays)?;
 
     let _ = app.emit("session-status", "Screenshot overlay ready.");
     Ok(())
@@ -253,6 +248,36 @@ fn pixels_per_unit(image_width: u32, bounds_width: i32) -> f64 {
     f64::from(image_width) / f64::from(bounds_width)
 }
 
+/// Edge length of the pixel patches the overlay magnifies.
+const PIXEL_PATCH_SIZE: u32 = 64;
+
+/// Exact RGBA pixels around a point of the frozen monitor.
+pub fn overlay_pixels(app: &AppHandle, label: &str, x: i32, y: i32) -> AppResult<Vec<u8>> {
+    let state = app.state::<CaptureState>();
+    let freeze = state.freeze.lock();
+    freeze
+        .as_ref()
+        .and_then(|session| session.frames.iter().find(|frame| frame.label == label))
+        .map(|frame| pixel_patch(&frame.image, x, y))
+        .ok_or_else(|| AppError::msg("No active screenshot freeze."))
+}
+
+/// A square patch centered on the point; anything outside the image stays transparent.
+fn pixel_patch(image: &RgbaImage, x: i32, y: i32) -> Vec<u8> {
+    let half = i64::from(PIXEL_PATCH_SIZE / 2);
+    let mut patch = RgbaImage::new(PIXEL_PATCH_SIZE, PIXEL_PATCH_SIZE);
+    for (patch_x, patch_y, pixel) in patch.enumerate_pixels_mut() {
+        let source_x = u32::try_from(i64::from(x) - half + i64::from(patch_x));
+        let source_y = u32::try_from(i64::from(y) - half + i64::from(patch_y));
+        if let (Ok(source_x), Ok(source_y)) = (source_x, source_y)
+            && let Some(source) = image.get_pixel_checked(source_x, source_y)
+        {
+            *pixel = *source;
+        }
+    }
+    patch.into_raw()
+}
+
 fn crop_image(image: &RgbaImage, crop: &Rect) -> RgbaImage {
     let mut out = RgbaImage::new(crop.width as u32, crop.height as u32);
     for y in 0..crop.height as u32 {
@@ -323,6 +348,21 @@ fn monitor_bounds(monitor: &Monitor) -> AppResult<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pixel_patch_is_centered_and_transparent_outside() {
+        let image = RgbaImage::from_fn(10, 10, |x, y| image::Rgba([x as u8, y as u8, 0, 255]));
+        let patch = RgbaImage::from_raw(
+            PIXEL_PATCH_SIZE,
+            PIXEL_PATCH_SIZE,
+            pixel_patch(&image, 4, 7),
+        )
+        .unwrap();
+        assert_eq!(patch.get_pixel(32, 32).0, [4, 7, 0, 255]);
+        assert_eq!(patch.get_pixel(28, 25).0, [0, 0, 0, 255]);
+        assert_eq!(patch.get_pixel(27, 25).0, [0, 0, 0, 0]);
+        assert_eq!(patch.get_pixel(38, 32).0, [0, 0, 0, 0]);
+    }
 
     #[test]
     fn pixels_per_unit_matches_the_bounds_unit() {

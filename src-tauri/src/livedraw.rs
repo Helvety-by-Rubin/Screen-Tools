@@ -88,9 +88,8 @@ fn open_live_draw_session(app: &AppHandle) -> AppResult<()> {
         shape_modifiers: settings.live_draw_shape_modifiers,
     };
     // The overlay page reads the payload as soon as it loads.
-    *app.state::<LiveDrawState>().payload.lock() = Some(payload.clone());
+    *app.state::<LiveDrawState>().payload.lock() = Some(payload);
     overlay::show_live_draw_overlay(app, f64::from(min_x), f64::from(min_y), width, height)?;
-    let _ = app.emit("livedraw-init", payload);
     Ok(())
 }
 

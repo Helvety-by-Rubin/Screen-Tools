@@ -1,6 +1,6 @@
 use parking_lot::Mutex;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::capture::MonitorOverlay;
 use crate::error::AppResult;
@@ -90,12 +90,7 @@ fn place_overlay(window: &WebviewWindow, x: f64, y: f64, width: f64, height: f64
     Ok(())
 }
 
-pub fn show_capture_overlays(
-    app: &AppHandle,
-    overlays: &[MonitorOverlay],
-    show_instructions: bool,
-    intensity: ScreenshotBorderIntensity,
-) -> AppResult<()> {
+pub fn show_capture_overlays(app: &AppHandle, overlays: &[MonitorOverlay]) -> AppResult<()> {
     close_capture_overlays(app);
     for monitor in overlays {
         let scale = if monitor.scale_factor <= 0.0 {
@@ -124,12 +119,6 @@ pub fn show_capture_overlays(
         let _ = window.set_ignore_cursor_events(false);
         let _ = window.show();
         let _ = window.set_focus();
-        let payload = OverlayInitPayload {
-            monitor: monitor.clone(),
-            show_instructions,
-            intensity,
-        };
-        let _ = window.emit("overlay-init", payload);
     }
     Ok(())
 }

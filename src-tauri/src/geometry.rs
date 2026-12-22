@@ -10,12 +10,6 @@ pub struct Rect {
 }
 
 impl Rect {
-    #[must_use]
-    #[allow(dead_code)]
-    pub const fn contains(&self, x: i32, y: i32) -> bool {
-        x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
-    }
-
     pub fn intersection(&self, other: &Rect) -> Option<Rect> {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);
@@ -50,15 +44,13 @@ mod tests {
     use super::Rect;
 
     #[test]
-    fn contains_and_clamp() {
+    fn clamps_to_bounds() {
         let bounds = Rect {
             x: 0,
             y: 0,
             width: 100,
             height: 80,
         };
-        assert!(bounds.contains(0, 0));
-        assert!(!bounds.contains(100, 0));
         let clipped = Rect {
             x: -10,
             y: 10,

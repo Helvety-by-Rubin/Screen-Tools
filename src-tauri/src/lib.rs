@@ -36,8 +36,6 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec!["--startup"]),
@@ -62,15 +60,13 @@ pub fn run() {
             commands::cancel_hotkey_listen,
             commands::overlay_poll_cancel,
             commands::overlay_bootstrap,
+            commands::overlay_pixels,
             commands::livedraw_bootstrap,
             commands::commit_selection,
-            commands::trigger_screenshot,
-            commands::trigger_live_draw,
             commands::end_live_draw,
             commands::load_editor_image,
             commands::save_editor_export,
             commands::app_version,
-            commands::show_main_window,
             commands::is_portable_install,
         ])
         .setup(|app| {

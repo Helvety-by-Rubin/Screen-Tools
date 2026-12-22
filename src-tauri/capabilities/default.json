@@ -5,17 +5,8 @@
   "windows": ["main", "overlay-*", "livedraw", "editor-*"],
   "permissions": [
     "core:default",
-    "core:event:default",
     "core:window:allow-close",
     "core:window:allow-destroy",
-    "core:window:allow-hide",
-    "core:window:allow-show",
-    "core:window:allow-set-focus",
-    "core:window:allow-start-dragging",
-    "core:webview:allow-internal-toggle-devtools",
-    "dialog:default",
-    "opener:default",
-    "clipboard-manager:allow-write-text",
-    "process:allow-exit"
+    "opener:default"
   ]
 }

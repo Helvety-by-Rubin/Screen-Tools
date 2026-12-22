@@ -8,7 +8,7 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 
 ## Features
 
-- **Screenshot:** global chord (default `Shift+S+S+S`, Windows only for now) freezes every monitor, dims outside the selection, snaps to windows, and supports drag-region. Left-click saves, copies, and exits. Right-click saves and stays in the session. Esc or the same chord cancels.
+- **Screenshot:** global chord (default `Shift+S+S+S`, Windows only for now) freezes every monitor, dims outside the selection, snaps to windows, and supports drag-region. A magnifier at the cursor shows the exact pixels and the size of the selection in screen pixels. Left-click saves, copies, and exits. Right-click saves and stays in the session. Esc or the same chord cancels.
 - **Overlay chrome:** hue-shifting gradient border, dashed chase, and pulse. Intensity: Subtle / Balanced / Bold.
 - **Live Draw:** global chord (default `Shift+D+D+D`, Windows only for now) opens a transparent overlay on the live desktop. Modifier-driven rectangle, arrow, line, circle, ellipse, freehand, and sparkle hold.
 - **Gallery:** PNG captures grouped Today / Yesterday / Last week / Older, in a grid, large grid, or list. Search, filter by date or type, and sort. Click opens the editor, Space previews at full size, right-click offers copy, rename, show in folder, and delete. Select several captures with Ctrl+click, Shift+click, Ctrl+A, or the checkboxes to copy or delete them together. Delete goes to the Recycle Bin on Windows and is permanent, after a confirmation, on macOS and Linux.

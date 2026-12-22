@@ -468,38 +468,6 @@ export function getMagnifierConnectorEndpoints(
 // Layer bounds, hit testing, handle layout, and transforms
 // ---------------------------------------------------------------------------
 
-export function getLayerBounds(layer: Layer): Rect {
-  switch (layer.type) {
-    case "text":
-      return measureTextBounds(layer)
-    case "border":
-    case "blur":
-    case "highlight":
-      return layer.rect
-    case "arrow": {
-      const cp = arrowControlPoint(layer)
-      const minX = Math.min(layer.startX, layer.endX, layer.midX, cp.x)
-      const minY = Math.min(layer.startY, layer.endY, layer.midY, cp.y)
-      const maxX = Math.max(layer.startX, layer.endX, layer.midX, cp.x)
-      const maxY = Math.max(layer.startY, layer.endY, layer.midY, cp.y)
-      const pad = Math.max(10, Math.ceil(layer.thickness * 3))
-      return {
-        x: Math.floor(minX) - pad,
-        y: Math.floor(minY) - pad,
-        width: Math.max(1, Math.ceil(maxX) - Math.floor(minX) + pad * 2),
-        height: Math.max(1, Math.ceil(maxY) - Math.floor(minY) + pad * 2),
-      }
-    }
-    case "magnifier": {
-      const left = Math.min(layer.source.x, layer.loupe.x)
-      const top = Math.min(layer.source.y, layer.loupe.y)
-      const right = Math.max(layer.source.x + layer.source.width, layer.loupe.x + layer.loupe.width)
-      const bottom = Math.max(layer.source.y + layer.source.height, layer.loupe.y + layer.loupe.height)
-      return { x: left, y: top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) }
-    }
-  }
-}
-
 export function hitTestLayer(layer: Layer, x: number, y: number, displayScale: number): boolean {
   if (!layer.visible) {
     return false
