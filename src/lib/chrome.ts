@@ -76,11 +76,18 @@ export function sampleAccentColor(
   intensity: ScreenshotBorderIntensity,
   alpha = 1,
   phaseOffset = 0,
+  saturation = 1,
 ): string {
   const profile = intensityProfile(intensity)
   const phase = (elapsedMs / 1000) * profile.colorSpeed + phaseOffset
-  const [r, g, b] = samplePaletteRgb(phase)
+  const [r, g, b] = samplePaletteRgb(phase, saturation)
   return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+/** The palette as a static bottom-to-top CSS gradient. */
+export function paletteGradient(saturation = 1): string {
+  const stops = PALETTE.map((color) => `rgb(${desaturate(color, saturation).join(", ")})`)
+  return `linear-gradient(to top, ${stops.join(", ")})`
 }
 
 export function drawAnimatedPath(
@@ -90,6 +97,7 @@ export function drawAnimatedPath(
   elapsedMs: number,
   intensity: ScreenshotBorderIntensity,
   strokeWidth?: number,
+  saturation = 1,
 ) {
   const profile = intensityProfile(intensity)
   const seconds = elapsedMs / 1000
@@ -103,7 +111,7 @@ export function drawAnimatedPath(
   const dashLength = Math.max(10, baseWidth * 3)
   const gapLength = Math.max(16, baseWidth * 5)
   const dashOffset = -(seconds * profile.dashSpeed)
-  const gradientFill = createAnimatedGradient(ctx, bounds, elapsedMs, profile)
+  const gradientFill = createAnimatedGradient(ctx, bounds, elapsedMs, profile, saturation)
 
   ctx.save()
   ctx.lineCap = "round"
@@ -145,6 +153,7 @@ export function drawAnimatedFilledPath(
   elapsedMs: number,
   intensity: ScreenshotBorderIntensity,
   strokeWidth?: number,
+  saturation = 1,
 ) {
   const profile = intensityProfile(intensity)
   const seconds = elapsedMs / 1000
@@ -157,7 +166,7 @@ export function drawAnimatedFilledPath(
   const dashLength = Math.max(10, baseWidth * 3)
   const gapLength = Math.max(16, baseWidth * 5)
   const dashOffset = -(seconds * profile.dashSpeed)
-  const gradientFill = createAnimatedGradient(ctx, bounds, elapsedMs, profile)
+  const gradientFill = createAnimatedGradient(ctx, bounds, elapsedMs, profile, saturation)
 
   ctx.save()
   ctx.lineCap = "round"
@@ -198,6 +207,7 @@ export function drawSnapRect(
   intensity: ScreenshotBorderIntensity,
   radius = 0,
   strokeWidth?: number,
+  saturation = 1,
 ) {
   drawAnimatedPath(
     ctx,
@@ -206,6 +216,7 @@ export function drawSnapRect(
     elapsedMs,
     intensity,
     strokeWidth,
+    saturation,
   )
 }
 
@@ -215,6 +226,7 @@ export function drawSparklePulse(
   y: number,
   elapsedMs: number,
   intensity: ScreenshotBorderIntensity,
+  saturation = 1,
 ) {
   const profile = intensityProfile(intensity)
   const seconds = elapsedMs / 1000
@@ -225,8 +237,8 @@ export function drawSparklePulse(
   ctx.save()
 
   const radial = ctx.createRadialGradient(x, y, 0, x, y, outerRadius * 1.5)
-  radial.addColorStop(0, sampleAccentColor(elapsedMs, intensity, 0.55))
-  radial.addColorStop(0.55, sampleAccentColor(elapsedMs, intensity, 0.2, 0.16))
+  radial.addColorStop(0, sampleAccentColor(elapsedMs, intensity, 0.55, 0, saturation))
+  radial.addColorStop(0.55, sampleAccentColor(elapsedMs, intensity, 0.2, 0.16, saturation))
   radial.addColorStop(1, "rgba(0, 0, 0, 0)")
   ctx.fillStyle = radial
   ctx.beginPath()
@@ -235,7 +247,7 @@ export function drawSparklePulse(
 
   ctx.beginPath()
   ctx.arc(x, y, outerRadius, 0, Math.PI * 2)
-  ctx.strokeStyle = sampleAccentColor(elapsedMs, intensity, 0.75)
+  ctx.strokeStyle = sampleAccentColor(elapsedMs, intensity, 0.75, 0, saturation)
   ctx.lineWidth = 2.2
   ctx.stroke()
 
@@ -318,7 +330,14 @@ export function hitSnap(targets: Rect[], x: number, y: number): Rect | null {
   ) ?? null
 }
 
-function samplePaletteRgb(phase: number): Rgb {
+/** Mixes a color toward its own luminance, so grays keep the palette's light and dark. */
+function desaturate([r, g, b]: Rgb, saturation: number): Rgb {
+  const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const mix = (channel: number) => Math.round(gray + (channel - gray) * saturation)
+  return [mix(r), mix(g), mix(b)]
+}
+
+function samplePaletteRgb(phase: number, saturation: number): Rgb {
   const wrapped = ((phase % 1) + 1) % 1
   const scaled = wrapped * PALETTE.length
   const i0 = Math.floor(scaled) % PALETTE.length
@@ -327,11 +346,14 @@ function samplePaletteRgb(phase: number): Rgb {
   const smooth = t * t * (3 - 2 * t)
   const c0 = PALETTE[i0]
   const c1 = PALETTE[i1]
-  return [
-    Math.round(c0[0] + (c1[0] - c0[0]) * smooth),
-    Math.round(c0[1] + (c1[1] - c0[1]) * smooth),
-    Math.round(c0[2] + (c1[2] - c0[2]) * smooth),
-  ]
+  return desaturate(
+    [
+      c0[0] + (c1[0] - c0[0]) * smooth,
+      c0[1] + (c1[1] - c0[1]) * smooth,
+      c0[2] + (c1[2] - c0[2]) * smooth,
+    ],
+    saturation,
+  )
 }
 
 function createAnimatedGradient(
@@ -339,6 +361,7 @@ function createAnimatedGradient(
   bounds: Rect,
   elapsedMs: number,
   profile: IntensityProfile,
+  saturation: number,
 ): CanvasGradient {
   const seconds = elapsedMs / 1000
   const basePhase = seconds * profile.colorSpeed
@@ -350,7 +373,7 @@ function createAnimatedGradient(
   const dy = Math.sin(angle) * span
   const gradientFill = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy)
   GRADIENT_STOP_OFFSETS.forEach((offset, index) => {
-    const [r, g, b] = samplePaletteRgb(basePhase + offset)
+    const [r, g, b] = samplePaletteRgb(basePhase + offset, saturation)
     gradientFill.addColorStop(
       index / (GRADIENT_STOP_OFFSETS.length - 1),
       `rgb(${r}, ${g}, ${b})`,

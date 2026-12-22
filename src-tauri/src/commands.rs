@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::capture::{self, SelectionCommit};
 use crate::compose;
@@ -7,7 +7,8 @@ use crate::gallery::{self, DeleteOutcome, GalleryItem};
 use crate::hotkeys::{HotkeyService, HotkeySessionKind};
 use crate::overlay::{self, ActiveOverlay};
 use crate::settings::{
-    AppSettings, SettingsStore, ensure_save_folder_dir, resolve_save_folder, verify_writable_dir,
+    AppSettings, LiveDrawBrush, SettingsStore, ensure_save_folder_dir, resolve_save_folder,
+    verify_writable_dir,
 };
 use crate::updater::{UpdateState, UpdateStatus};
 
@@ -218,6 +219,18 @@ pub fn livedraw_bootstrap(app: AppHandle) -> AppResult<crate::livedraw::LiveDraw
 #[tauri::command]
 pub fn commit_selection(app: AppHandle, commit: SelectionCommit) -> AppResult<Option<String>> {
     capture::commit_selection(&app, commit)
+}
+
+#[tauri::command]
+pub fn save_live_draw_brush(
+    app: AppHandle,
+    store: State<SettingsStore>,
+    brush: LiveDrawBrush,
+) -> AppResult<()> {
+    let saved = store.update(|settings| settings.set_live_draw_brush(brush))?;
+    // The settings page saves whole snapshots, so it has to see the new values.
+    let _ = app.emit("settings-changed", saved);
+    Ok(())
 }
 
 #[tauri::command]

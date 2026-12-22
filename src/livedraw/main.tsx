@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from "react"
 import ReactDOM from "react-dom/client"
 
-import { endLiveDraw, livedrawBootstrap, overlayPollCancel } from "@/lib/api"
+import { endLiveDraw, livedrawBootstrap, overlayPollCancel, saveLiveDrawBrush } from "@/lib/api"
 import {
   boundsOfPoints,
   drawAnimatedFilledPath,
   drawAnimatedPath,
   drawSnapRect,
   drawSparklePulse,
+  hitSnap,
   type Point,
 } from "@/lib/chrome"
-import type { LiveDrawInit, LiveDrawModifier, Rect } from "@/lib/types"
+import { BRUSH_SETTINGS, type BrushSetting, stepBrush } from "@/lib/live-draw"
+import type { LiveDrawBrush, LiveDrawInit, LiveDrawModifier, Rect } from "@/lib/types"
+import { BrushIndicator } from "@/livedraw/brush-indicator"
 import "@/index.css"
 
 type Tool = "free" | "rect" | "arrow" | "line" | "circle" | "ellipse" | "sparkle"
@@ -19,7 +22,20 @@ type Stroke = {
   tool: Tool
   points: Point[]
   rect?: Rect
+  /** Fixed when the stroke starts, so later changes only affect new strokes. */
+  brush: LiveDrawBrush
 }
+
+type Indicator = {
+  brush: LiveDrawBrush
+  settings: readonly BrushSetting[]
+  area: Rect
+}
+
+/** Smallest wheel delta that counts as a notch; touchpads send many smaller ones. */
+const WHEEL_NOTCH = 40
+const INDICATOR_MS = 1200
+const SAVE_DELAY_MS = 300
 
 function modifierDown(event: PointerEvent | React.PointerEvent, modifier: LiveDrawModifier) {
   switch (modifier) {
@@ -47,21 +63,62 @@ function Overlay() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const startedAt = useRef(performance.now())
   const sparkle = useRef<Point | null>(null)
+  const brushRef = useRef<LiveDrawBrush | null>(null)
+  const saveTimer = useRef<number | null>(null)
+  const indicatorTimer = useRef<number | undefined>(undefined)
+  const [indicator, setIndicator] = useState<Indicator | null>(null)
+  const [indicatorVisible, setIndicatorVisible] = useState(false)
+
+  async function saveBrush() {
+    if (saveTimer.current === null || !brushRef.current) {
+      return
+    }
+    window.clearTimeout(saveTimer.current)
+    saveTimer.current = null
+    await saveLiveDrawBrush(brushRef.current).catch((error: unknown) => {
+      console.error("Could not save the Live Draw brush", error)
+    })
+  }
+
+  // Ending the session destroys this window, so a pending save has to go first.
+  async function finish() {
+    await saveBrush()
+    await endLiveDraw()
+  }
+
+  function changeBrush(
+    brush: LiveDrawBrush,
+    settings: readonly BrushSetting[],
+    area: Rect,
+  ) {
+    brushRef.current = brush
+    setIndicator({ brush, settings, area })
+    setIndicatorVisible(true)
+    window.clearTimeout(indicatorTimer.current)
+    indicatorTimer.current = window.setTimeout(() => setIndicatorVisible(false), INDICATOR_MS)
+    if (saveTimer.current !== null) {
+      window.clearTimeout(saveTimer.current)
+    }
+    saveTimer.current = window.setTimeout(() => void saveBrush(), SAVE_DELAY_MS)
+  }
 
   useEffect(() => {
     document.documentElement.classList.add("dark")
     document.body.style.background = "transparent"
-    void livedrawBootstrap().then(setSession)
+    void livedrawBootstrap().then((init) => {
+      brushRef.current = init.brush
+      setSession(init)
+    })
     const timer = window.setInterval(() => {
       void overlayPollCancel().then((cancel) => {
         if (cancel) {
-          void endLiveDraw()
+          void finish()
         }
       })
     }, 80)
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        void endLiveDraw()
+        void finish()
       }
     }
     window.addEventListener("keydown", onKey)
@@ -75,14 +132,52 @@ function Overlay() {
     if (!session) {
       return
     }
+    let pending = 0
+    let pendingSetting: BrushSetting | null = null
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      const brush = brushRef.current
+      // Shift turns vertical scrolling into horizontal scrolling on some platforms.
+      const delta = event.deltaY || event.deltaX
+      if (!brush || delta === 0) {
+        return
+      }
+      const setting = event.ctrlKey ? "saturation" : event.shiftKey ? "speed" : "thickness"
+      if (setting !== pendingSetting || Math.sign(delta) !== Math.sign(pending)) {
+        pending = 0
+        pendingSetting = setting
+      }
+      pending += event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? delta : delta * WHEEL_NOTCH
+      if (Math.abs(pending) < WHEEL_NOTCH) {
+        return
+      }
+      const direction = pending < 0 ? 1 : -1
+      pending = 0
+      changeBrush(stepBrush(brush, setting, direction), [setting], monitorArea(session, event))
+    }
+    window.addEventListener("wheel", onWheel, { passive: false })
+    return () => window.removeEventListener("wheel", onWheel)
+  }, [session])
+
+  useEffect(() => {
+    if (!session) {
+      return
+    }
     let frame = 0
+    let lastTick = performance.now()
+    // Accumulated, so a speed change does not make a held sparkle jump.
+    let sparkleElapsed = 0
     const tick = () => {
+      const now = performance.now()
+      const brush = brushRef.current ?? session.brush
+      sparkleElapsed += (now - lastTick) * (brush.speed / 100)
+      lastTick = now
       const canvas = canvasRef.current
       if (canvas) {
         const ctx = canvas.getContext("2d")
         if (ctx) {
           ctx.clearRect(0, 0, canvas.width, canvas.height)
-          const elapsed = performance.now() - startedAt.current
+          const elapsed = now - startedAt.current
           for (const stroke of strokesRef.current) {
             paintStroke(ctx, stroke, session, elapsed)
           }
@@ -90,7 +185,14 @@ function Overlay() {
             paintStroke(ctx, currentRef.current, session, elapsed)
           }
           if (sparkle.current && session.sparkleEnabled) {
-            drawSparklePulse(ctx, sparkle.current.x, sparkle.current.y, elapsed, session.intensity)
+            drawSparklePulse(
+              ctx,
+              sparkle.current.x,
+              sparkle.current.y,
+              sparkleElapsed,
+              session.intensity,
+              brush.saturation / 100,
+            )
           }
         }
       }
@@ -142,66 +244,101 @@ function Overlay() {
   }
 
   return (
-    <canvas
-      ref={canvasRef}
-      width={session.width}
-      height={session.height}
-      className="size-full cursor-crosshair bg-transparent"
-      onContextMenu={(event) => event.preventDefault()}
-      onPointerDown={(event) => {
-        const tool = toolFromEvent(event)
-        const point = pointFromEvent(event)
-        if (tool === "sparkle") {
-          sparkle.current = point
-          return
-        }
-        currentRef.current = {
-          tool,
-          points: [point],
-          rect: { x: point.x, y: point.y, width: 0, height: 0 },
-        }
-      }}
-      onPointerMove={(event) => {
-        const point = pointFromEvent(event)
-        if (sparkle.current) {
-          sparkle.current = point
-        }
-        const stroke = currentRef.current
-        if (!stroke) {
-          return
-        }
-        if (stroke.tool === "free") {
-          stroke.points.push(point)
-          return
-        }
-        const origin = stroke.points[0]
-        stroke.points = [origin, point]
-        stroke.rect = {
-          x: Math.min(origin.x, point.x),
-          y: Math.min(origin.y, point.y),
-          width: Math.abs(point.x - origin.x),
-          height: Math.abs(point.y - origin.y),
-        }
-      }}
-      onPointerUp={() => {
-        sparkle.current = null
-        const stroke = currentRef.current
-        if (stroke) {
-          strokesRef.current.push(stroke)
-          currentRef.current = null
-        }
-      }}
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        width={session.width}
+        height={session.height}
+        className="size-full cursor-crosshair bg-transparent"
+        onContextMenu={(event) => event.preventDefault()}
+        // A second button pressed during a stroke only raises a mouse event.
+        onMouseDown={(event) => {
+          if (event.button === 1) {
+            event.preventDefault()
+            changeBrush(
+              session.defaultBrush,
+              BRUSH_SETTINGS,
+              monitorArea(session, event),
+            )
+          }
+        }}
+        onPointerDown={(event) => {
+          if (event.button === 1) {
+            return
+          }
+          const tool = toolFromEvent(event)
+          const point = pointFromEvent(event)
+          if (tool === "sparkle") {
+            sparkle.current = point
+            return
+          }
+          currentRef.current = {
+            tool,
+            points: [point],
+            rect: { x: point.x, y: point.y, width: 0, height: 0 },
+            brush: brushRef.current ?? session.brush,
+          }
+        }}
+        onPointerMove={(event) => {
+          const point = pointFromEvent(event)
+          if (sparkle.current) {
+            sparkle.current = point
+          }
+          const stroke = currentRef.current
+          if (!stroke) {
+            return
+          }
+          if (stroke.tool === "free") {
+            stroke.points.push(point)
+            return
+          }
+          const origin = stroke.points[0]
+          stroke.points = [origin, point]
+          stroke.rect = {
+            x: Math.min(origin.x, point.x),
+            y: Math.min(origin.y, point.y),
+            width: Math.abs(point.x - origin.x),
+            height: Math.abs(point.y - origin.y),
+          }
+        }}
+        onPointerUp={() => {
+          sparkle.current = null
+          const stroke = currentRef.current
+          if (stroke) {
+            strokesRef.current.push(stroke)
+            currentRef.current = null
+          }
+        }}
+      />
+      {indicator ? (
+        <BrushIndicator {...indicator} defaults={session.defaultBrush} visible={indicatorVisible} />
+      ) : null}
+    </>
   )
+}
+
+/** The monitor under the pointer, as fractions of the overlay window. */
+function monitorArea(session: LiveDrawInit, pointer: { clientX: number; clientY: number }): Rect {
+  const x = (pointer.clientX / window.innerWidth) * session.width
+  const y = (pointer.clientY / window.innerHeight) * session.height
+  const monitor = hitSnap(session.monitors, x, y) ?? session.monitors[0]
+  return {
+    x: monitor.x / session.width,
+    y: monitor.y / session.height,
+    width: monitor.width / session.width,
+    height: monitor.height / session.height,
+  }
 }
 
 function paintStroke(
   ctx: CanvasRenderingContext2D,
   stroke: Stroke,
   session: LiveDrawInit,
-  elapsed: number,
+  sessionElapsed: number,
 ) {
-  const thickness = session.strokeThickness
+  const { thickness } = stroke.brush
+  const saturation = stroke.brush.saturation / 100
+  const elapsed = sessionElapsed * (stroke.brush.speed / 100)
 
   if (stroke.tool === "free" && stroke.points.length > 1) {
     const bounds = boundsOfPoints(stroke.points)
@@ -212,6 +349,7 @@ function paintStroke(
       elapsed,
       session.intensity,
       thickness,
+      saturation,
     )
     return
   }
@@ -225,7 +363,7 @@ function paintStroke(
       return
     }
     if (stroke.tool === "rect") {
-      drawSnapRect(ctx, rect, elapsed, session.intensity, 4, thickness)
+      drawSnapRect(ctx, rect, elapsed, session.intensity, 4, thickness, saturation)
     } else {
       drawAnimatedPath(
         ctx,
@@ -245,6 +383,7 @@ function paintStroke(
         elapsed,
         session.intensity,
         thickness,
+        saturation,
       )
     }
     return
@@ -266,6 +405,7 @@ function paintStroke(
         elapsed,
         session.intensity,
         thickness,
+        saturation,
       )
       return
     }
@@ -281,6 +421,7 @@ function paintStroke(
       elapsed,
       session.intensity,
       thickness,
+      saturation,
     )
   }
 }

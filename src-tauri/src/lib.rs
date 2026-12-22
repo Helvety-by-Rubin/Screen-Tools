@@ -68,6 +68,7 @@ pub fn run() {
             commands::overlay_pixels,
             commands::livedraw_bootstrap,
             commands::commit_selection,
+            commands::save_live_draw_brush,
             commands::end_live_draw,
             commands::load_editor_image,
             commands::save_editor_export,

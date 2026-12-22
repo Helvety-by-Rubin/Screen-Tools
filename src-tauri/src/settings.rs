@@ -1,4 +1,5 @@
 use std::fs::OpenOptions;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -158,6 +159,15 @@ impl Default for EditorUiSettings {
     }
 }
 
+/// Look of the next Live Draw stroke; speed and saturation are percentages.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveDrawBrush {
+    pub thickness: i32,
+    pub speed: i32,
+    pub saturation: i32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -176,6 +186,11 @@ pub struct AppSettings {
     pub capture_hotkey_enabled: bool,
     pub live_draw_enabled: bool,
     pub live_draw_stroke_thickness: i32,
+    /// Missing in settings files from before the Live Draw scroll controls.
+    #[serde(default = "full_percent")]
+    pub live_draw_animation_speed: i32,
+    #[serde(default = "full_percent")]
+    pub live_draw_color_saturation: i32,
     pub live_draw_free_draw_enabled: bool,
     pub live_draw_sparkle_enabled: bool,
     pub live_draw_shape_modifiers: LiveDrawShapeModifiers,
@@ -184,6 +199,34 @@ pub struct AppSettings {
 
 fn enabled() -> bool {
     true
+}
+
+fn full_percent() -> i32 {
+    100
+}
+
+const STROKE_THICKNESS_RANGE: RangeInclusive<i32> = 1..=24;
+const ANIMATION_SPEED_RANGE: RangeInclusive<i32> = 0..=300;
+const COLOR_SATURATION_RANGE: RangeInclusive<i32> = 0..=100;
+
+impl AppSettings {
+    pub fn live_draw_brush(&self) -> LiveDrawBrush {
+        LiveDrawBrush {
+            thickness: self.live_draw_stroke_thickness,
+            speed: self.live_draw_animation_speed,
+            saturation: self.live_draw_color_saturation,
+        }
+    }
+
+    pub fn set_live_draw_brush(&mut self, brush: LiveDrawBrush) {
+        self.live_draw_stroke_thickness = clamp(brush.thickness, STROKE_THICKNESS_RANGE);
+        self.live_draw_animation_speed = clamp(brush.speed, ANIMATION_SPEED_RANGE);
+        self.live_draw_color_saturation = clamp(brush.saturation, COLOR_SATURATION_RANGE);
+    }
+}
+
+fn clamp(value: i32, range: RangeInclusive<i32>) -> i32 {
+    value.clamp(*range.start(), *range.end())
 }
 
 impl Default for AppSettings {
@@ -202,6 +245,8 @@ impl Default for AppSettings {
             capture_hotkey_enabled: true,
             live_draw_enabled: true,
             live_draw_stroke_thickness: 4,
+            live_draw_animation_speed: 100,
+            live_draw_color_saturation: 100,
             live_draw_free_draw_enabled: true,
             live_draw_sparkle_enabled: true,
             live_draw_shape_modifiers: LiveDrawShapeModifiers::default(),
@@ -383,8 +428,18 @@ fn validate_settings(settings: &AppSettings) -> AppResult<()> {
             "Screenshot and Live Draw hotkeys must be different.",
         ));
     }
-    if !(1..=24).contains(&settings.live_draw_stroke_thickness) {
+    if !STROKE_THICKNESS_RANGE.contains(&settings.live_draw_stroke_thickness) {
         return Err(AppError::msg("Live Draw line thickness must be 1–24."));
+    }
+    if !ANIMATION_SPEED_RANGE.contains(&settings.live_draw_animation_speed) {
+        return Err(AppError::msg(
+            "Live Draw animation speed must be 0–300 percent.",
+        ));
+    }
+    if !COLOR_SATURATION_RANGE.contains(&settings.live_draw_color_saturation) {
+        return Err(AppError::msg(
+            "Live Draw color saturation must be 0–100 percent.",
+        ));
     }
     Ok(())
 }
@@ -409,11 +464,43 @@ mod tests {
             ..Default::default()
         };
         let mut json = serde_json::to_value(&settings).expect("serialize");
-        json.as_object_mut()
-            .expect("object")
-            .remove("checkForUpdates");
+        let object = json.as_object_mut().expect("object");
+        for added_later in [
+            "checkForUpdates",
+            "liveDrawAnimationSpeed",
+            "liveDrawColorSaturation",
+        ] {
+            assert!(object.remove(added_later).is_some(), "{added_later}");
+        }
         let loaded: AppSettings = serde_json::from_value(json).expect("deserialize");
         assert_eq!(loaded, settings);
+    }
+
+    #[test]
+    fn live_draw_brush_is_kept_within_valid_limits() {
+        let mut settings = AppSettings::default();
+        let brush = LiveDrawBrush {
+            thickness: 12,
+            speed: 0,
+            saturation: 40,
+        };
+        settings.set_live_draw_brush(brush);
+        assert_eq!(settings.live_draw_brush(), brush);
+
+        settings.set_live_draw_brush(LiveDrawBrush {
+            thickness: 0,
+            speed: 900,
+            saturation: -5,
+        });
+        assert_eq!(
+            settings.live_draw_brush(),
+            LiveDrawBrush {
+                thickness: 1,
+                speed: 300,
+                saturation: 0,
+            }
+        );
+        validate_settings(&settings).expect("clamped brush is valid");
     }
 
     #[test]

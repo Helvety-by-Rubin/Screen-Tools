@@ -5,6 +5,7 @@ import type {
   ComposeResult,
   DeleteOutcome,
   GalleryItem,
+  LiveDrawBrush,
   UpdateStatus,
 } from "@/lib/types"
 
@@ -107,6 +108,10 @@ export function commitSelection(commit: {
   height: number
 }) {
   return invoke<string | null>("commit_selection", { commit })
+}
+
+export function saveLiveDrawBrush(brush: LiveDrawBrush) {
+  return invoke<void>("save_live_draw_brush", { brush })
 }
 
 export function endLiveDraw() {

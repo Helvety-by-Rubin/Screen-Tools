@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
+import { BRUSH_RANGES, type BrushSetting } from "@/lib/live-draw"
 import type { AppSettings, LiveDrawModifier, LiveDrawShapeModifiers } from "@/lib/types"
 
 type Props = {
@@ -75,20 +76,27 @@ export function LiveDrawSettingsPage({ settings, onChange }: Props) {
               value={settings.liveDrawHotkey}
               onChange={(liveDrawHotkey) => void patch({ liveDrawHotkey })}
             />
-            <Field>
-              <FieldLabel>Line thickness ({settings.liveDrawStrokeThickness})</FieldLabel>
-              <Slider
-                min={1}
-                max={24}
-                value={[settings.liveDrawStrokeThickness]}
-                onValueChange={(value) => {
-                  const next = Array.isArray(value) ? value[0] : value
-                  if (typeof next === "number") {
-                    void patch({ liveDrawStrokeThickness: next })
-                  }
-                }}
-              />
-            </Field>
+            <BrushSlider
+              label={`Line thickness (${settings.liveDrawStrokeThickness})`}
+              description="Scroll while drawing to change it. Middle-click resets all three."
+              setting="thickness"
+              value={settings.liveDrawStrokeThickness}
+              onChange={(liveDrawStrokeThickness) => void patch({ liveDrawStrokeThickness })}
+            />
+            <BrushSlider
+              label={`Animation speed (${settings.liveDrawAnimationSpeed}%)`}
+              description="Shift+scroll while drawing."
+              setting="speed"
+              value={settings.liveDrawAnimationSpeed}
+              onChange={(liveDrawAnimationSpeed) => void patch({ liveDrawAnimationSpeed })}
+            />
+            <BrushSlider
+              label={`Color saturation (${settings.liveDrawColorSaturation}%)`}
+              description="Ctrl+scroll while drawing."
+              setting="saturation"
+              value={settings.liveDrawColorSaturation}
+              onChange={(liveDrawColorSaturation) => void patch({ liveDrawColorSaturation })}
+            />
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor="sparkle">Sparkle</FieldLabel>
@@ -141,6 +149,37 @@ export function LiveDrawSettingsPage({ settings, onChange }: Props) {
         </CardContent>
       </Card>
     </div>
+  )
+}
+
+function BrushSlider({
+  label,
+  description,
+  setting,
+  value,
+  onChange,
+}: {
+  label: string
+  description: string
+  setting: BrushSetting
+  value: number
+  onChange: (value: number) => void
+}) {
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      <Slider
+        {...BRUSH_RANGES[setting]}
+        value={[value]}
+        onValueChange={(next) => {
+          const first = Array.isArray(next) ? next[0] : next
+          if (typeof first === "number") {
+            onChange(first)
+          }
+        }}
+      />
+      <FieldDescription>{description}</FieldDescription>
+    </Field>
   )
 }
 

@@ -58,6 +58,8 @@ export type AppSettings = {
   captureHotkeyEnabled: boolean
   liveDrawEnabled: boolean
   liveDrawStrokeThickness: number
+  liveDrawAnimationSpeed: number
+  liveDrawColorSaturation: number
   liveDrawFreeDrawEnabled: boolean
   liveDrawSparkleEnabled: boolean
   liveDrawShapeModifiers: LiveDrawShapeModifiers
@@ -106,12 +108,22 @@ export type OverlayInit = {
   intensity: ScreenshotBorderIntensity
 }
 
+/** Look of the next Live Draw stroke; speed and saturation are percentages. */
+export type LiveDrawBrush = {
+  thickness: number
+  speed: number
+  saturation: number
+}
+
 export type LiveDrawInit = {
   x: number
   y: number
   width: number
   height: number
-  strokeThickness: number
+  /** Monitor areas relative to the overlay's top-left corner. */
+  monitors: Rect[]
+  brush: LiveDrawBrush
+  defaultBrush: LiveDrawBrush
   freeDrawEnabled: boolean
   sparkleEnabled: boolean
   intensity: ScreenshotBorderIntensity

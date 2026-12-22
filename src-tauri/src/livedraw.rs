@@ -4,9 +4,10 @@ use tauri::{AppHandle, Emitter, Manager};
 use xcap::Monitor;
 
 use crate::error::{AppError, AppResult};
+use crate::geometry::Rect;
 use crate::hotkeys::HotkeySessionKind;
 use crate::overlay::{self, ActiveOverlay};
-use crate::settings::SettingsStore;
+use crate::settings::{AppSettings, LiveDrawBrush, SettingsStore};
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -15,7 +16,10 @@ pub struct LiveDrawInit {
     pub y: i32,
     pub width: u32,
     pub height: u32,
-    pub stroke_thickness: i32,
+    /// Monitor areas relative to the overlay's top-left corner.
+    pub monitors: Vec<Rect>,
+    pub brush: LiveDrawBrush,
+    pub default_brush: LiveDrawBrush,
     pub free_draw_enabled: bool,
     pub sparkle_enabled: bool,
     pub intensity: crate::settings::ScreenshotBorderIntensity,
@@ -56,6 +60,7 @@ fn open_live_draw_session(app: &AppHandle) -> AppResult<()> {
     let mut min_y = i32::MAX;
     let mut max_x = i32::MIN;
     let mut max_y = i32::MIN;
+    let mut areas = Vec::with_capacity(monitors.len());
     for monitor in &monitors {
         let x = monitor
             .x()
@@ -73,6 +78,16 @@ fn open_live_draw_session(app: &AppHandle) -> AppResult<()> {
         min_y = min_y.min(y);
         max_x = max_x.max(x + width);
         max_y = max_y.max(y + height);
+        areas.push(Rect {
+            x,
+            y,
+            width,
+            height,
+        });
+    }
+    for area in &mut areas {
+        area.x -= min_x;
+        area.y -= min_y;
     }
     let width = (max_x - min_x).max(1) as f64;
     let height = (max_y - min_y).max(1) as f64;
@@ -81,7 +96,9 @@ fn open_live_draw_session(app: &AppHandle) -> AppResult<()> {
         y: min_y,
         width: (max_x - min_x) as u32,
         height: (max_y - min_y) as u32,
-        stroke_thickness: settings.live_draw_stroke_thickness,
+        monitors: areas,
+        brush: settings.live_draw_brush(),
+        default_brush: AppSettings::default().live_draw_brush(),
         free_draw_enabled: settings.live_draw_free_draw_enabled,
         sparkle_enabled: settings.live_draw_sparkle_enabled,
         intensity: settings.screenshot_border_intensity,
