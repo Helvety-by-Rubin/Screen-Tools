@@ -207,6 +207,11 @@ pub fn overlay_pixels(
     capture::overlay_pixels(&app, &label, x, y).map(tauri::ipc::Response::new)
 }
 
+#[tauri::command(async)]
+pub fn overlay_frame(app: AppHandle, label: String) -> AppResult<tauri::ipc::Response> {
+    capture::overlay_frame(&app, &label).map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 pub fn livedraw_bootstrap(app: AppHandle) -> AppResult<crate::livedraw::LiveDrawInit> {
     app.state::<crate::livedraw::LiveDrawState>()

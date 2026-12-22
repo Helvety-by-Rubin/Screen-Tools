@@ -257,12 +257,25 @@ const PIXEL_PATCH_SIZE: u32 = 64;
 
 /// Exact RGBA pixels around a point of the frozen monitor.
 pub fn overlay_pixels(app: &AppHandle, label: &str, x: i32, y: i32) -> AppResult<Vec<u8>> {
+    read_frame(app, label, |image| pixel_patch(image, x, y))
+}
+
+/// Exact RGBA pixels of the whole frozen monitor, for zooming in.
+pub fn overlay_frame(app: &AppHandle, label: &str) -> AppResult<Vec<u8>> {
+    read_frame(app, label, |image| image.as_raw().clone())
+}
+
+fn read_frame(
+    app: &AppHandle,
+    label: &str,
+    read: impl FnOnce(&RgbaImage) -> Vec<u8>,
+) -> AppResult<Vec<u8>> {
     let state = app.state::<CaptureState>();
     let freeze = state.freeze.lock();
     freeze
         .as_ref()
         .and_then(|session| session.frames.iter().find(|frame| frame.label == label))
-        .map(|frame| pixel_patch(&frame.image, x, y))
+        .map(|frame| read(&frame.image))
         .ok_or_else(|| AppError::msg("This screenshot has already ended. Start a new one."))
 }
 

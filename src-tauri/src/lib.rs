@@ -67,6 +67,7 @@ pub fn run() {
             commands::overlay_poll_cancel,
             commands::overlay_bootstrap,
             commands::overlay_pixels,
+            commands::overlay_frame,
             commands::livedraw_bootstrap,
             commands::commit_selection,
             commands::save_live_draw_brush,

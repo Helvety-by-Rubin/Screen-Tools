@@ -84,7 +84,7 @@ export function ScreenshotSettingsPage({ settings, onChange }: Props) {
       <header className="flex flex-col gap-1">
         <h1 className="font-heading text-xl">Screenshot</h1>
         <p className="text-sm text-muted-foreground">
-          Freeze the screen, then click a window or drag an area. Left-click saves, copies, and closes; right-click saves and lets you take another.
+          Freeze the screen, then click a window or drag an area. Scroll to zoom in on small details; middle-click zooms back out. Left-click saves, copies, and closes; right-click saves and lets you take another.
         </p>
       </header>
       <Card size="sm">

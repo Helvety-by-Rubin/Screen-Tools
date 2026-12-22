@@ -95,6 +95,10 @@ export function overlayPixels(label: string, x: number, y: number) {
   return invoke<ArrayBuffer>("overlay_pixels", { label, x, y })
 }
 
+export function overlayFrame(label: string) {
+  return invoke<ArrayBuffer>("overlay_frame", { label })
+}
+
 export function livedrawBootstrap() {
   return invoke<import("@/lib/types").LiveDrawInit>("livedraw_bootstrap")
 }

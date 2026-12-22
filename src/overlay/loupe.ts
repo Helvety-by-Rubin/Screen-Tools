@@ -1,3 +1,4 @@
+import type { Point } from "@/lib/chrome"
 import type { Rect } from "@/lib/types"
 
 /** Edge length of the square pixel patches served by `overlay_pixels`. */
@@ -39,17 +40,21 @@ export function patchCovers(patch: PixelPatch | null, x: number, y: number): boo
 export function drawLoupe(
   ctx: CanvasRenderingContext2D,
   options: {
-    preview: HTMLImageElement
+    preview: HTMLImageElement | HTMLCanvasElement
     patch: PixelPatch | null
+    /** The image pixel under the cursor. */
     x: number
     y: number
+    /** The cursor on the canvas, which differs from the image pixel while zoomed in. */
+    cursor: Point
+    zoom: number
     capture: Rect
     /** Canvas pixels per CSS pixel, so the loupe keeps its size on scaled displays. */
     uiScale: number
     accent: string
   },
 ) {
-  const { preview, patch, x, y, capture, uiScale, accent } = options
+  const { preview, patch, x, y, cursor, zoom, capture, uiScale, accent } = options
   const { width, height } = ctx.canvas
   const cell = Math.max(1, Math.round(CELL_PX * uiScale))
   const size = cell * HALF_CELLS * 2
@@ -58,8 +63,9 @@ export function drawLoupe(
   const line = Math.max(1, Math.round(uiScale))
 
   // Below and right of the cursor, flipped where that would leave the monitor.
-  const left = x + gap + size > width ? x - gap - size : x + gap
-  const top = y + gap + size + caption > height ? y - gap - size - caption : y + gap
+  const left = cursor.x + gap + size > width ? cursor.x - gap - size : cursor.x + gap
+  const top =
+    cursor.y + gap + size + caption > height ? cursor.y - gap - size - caption : cursor.y + gap
   const originX = x - HALF_CELLS
   const originY = y - HALF_CELLS
 
@@ -99,7 +105,8 @@ export function drawLoupe(
   ctx.font = `500 ${Math.round(13 * uiScale)}px "Geist Variable", system-ui, sans-serif`
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
-  ctx.fillText(`${capture.width} × ${capture.height}`, left + size / 2, top + size + caption / 2)
+  const zoomLabel = zoom > 1 ? ` · ${zoom.toFixed(1)}×` : ""
+  ctx.fillText(`${capture.width} × ${capture.height}${zoomLabel}`, left + size / 2, top + size + caption / 2)
   ctx.restore()
 
   ctx.strokeStyle = accent
