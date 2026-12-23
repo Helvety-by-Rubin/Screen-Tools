@@ -2,7 +2,9 @@ export type ScreenshotBorderIntensity = "subtle" | "balanced" | "bold"
 export type ScreenshotQualityMode = "fast" | "optimized" | "heavy"
 export type LiveDrawModifier = "shift" | "control" | "win" | "alt" | "none"
 
-export type SessionKind = "screenshot" | "liveDraw"
+export type LiveCursorStyle = "animated" | "solid" | "system"
+
+export type SessionKind = "screenshot" | "liveDraw" | "liveCursor"
 
 export type HotkeySettings = {
   modifiers: number
@@ -65,6 +67,15 @@ export type AppSettings = {
   liveDrawFreeDrawEnabled: boolean
   liveDrawSparkleEnabled: boolean
   liveDrawShapeModifiers: LiveDrawShapeModifiers
+  liveCursorHotkey: HotkeySettings
+  liveCursorEnabled: boolean
+  liveCursorStyle: LiveCursorStyle
+  liveCursorColorHex: string
+  liveCursorSize: number
+  liveCursorGlowEnabled: boolean
+  liveCursorPulsesEnabled: boolean
+  liveCursorScrollEnabled: boolean
+  liveCursorTailEnabled: boolean
   editor: EditorUiSettings
 }
 
@@ -155,4 +166,5 @@ export type RouteId =
   | "settings-general"
   | "settings-screenshot"
   | "settings-livedraw"
+  | "settings-livecursor"
   | "about"

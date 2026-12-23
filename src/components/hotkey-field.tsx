@@ -4,20 +4,17 @@ import { listen } from "@tauri-apps/api/event"
 import { Button } from "@/components/ui/button"
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { cancelHotkeyListen, startHotkeyListen } from "@/lib/api"
+import { IS_WINDOWS } from "@/lib/platform"
 import type { HotkeySettings } from "@/lib/types"
-
-// Global hotkeys exist only on Windows for now.
-const HAS_GLOBAL_HOTKEYS = navigator.userAgent.includes("Windows")
 
 type Props = {
   label: string
   description: string
-  kind: "screenshot" | "liveDraw"
   value: HotkeySettings
   onChange: (hotkey: HotkeySettings) => void
 }
 
-export function HotkeyField({ label, description, kind, value, onChange }: Props) {
+export function HotkeyField({ label, description, value, onChange }: Props) {
   const [listening, setListening] = useState(false)
   const [draft, setDraft] = useState(value)
 
@@ -56,7 +53,7 @@ export function HotkeyField({ label, description, kind, value, onChange }: Props
       setDraft(value)
       return
     }
-    await startHotkeyListen(kind)
+    await startHotkeyListen()
     setListening(true)
   }
 
@@ -64,7 +61,7 @@ export function HotkeyField({ label, description, kind, value, onChange }: Props
     <Field>
       <FieldLabel>{label}</FieldLabel>
       <FieldDescription>
-        {HAS_GLOBAL_HOTKEYS ? description : "Not available on this platform yet. Use the sidebar or tray menu instead."}
+        {IS_WINDOWS ? description : "Not available on this platform yet. Use the sidebar or tray menu instead."}
       </FieldDescription>
       <FieldContent>
         <div className="flex items-center gap-2">
@@ -74,7 +71,7 @@ export function HotkeyField({ label, description, kind, value, onChange }: Props
           <Button
             variant={listening ? "secondary" : "outline"}
             size="sm"
-            disabled={!HAS_GLOBAL_HOTKEYS}
+            disabled={!IS_WINDOWS}
             onClick={() => void toggleListen()}
           >
             {listening ? "Press the keys… Esc to cancel" : "Change"}

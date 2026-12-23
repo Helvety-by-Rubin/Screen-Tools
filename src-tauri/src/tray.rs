@@ -6,11 +6,36 @@ use crate::error::AppResult;
 use crate::hotkeys::{HotkeySessionKind, emit_session};
 use crate::settings::SettingsStore;
 
+struct LiveCursorItem(MenuItem<tauri::Wry>);
+
+fn live_cursor_label(on: bool) -> &'static str {
+    if on {
+        "Stop Live Cursor"
+    } else {
+        "Start Live Cursor"
+    }
+}
+
+pub fn show_live_cursor_state(app: &AppHandle, on: bool) {
+    if let Some(item) = app.try_state::<LiveCursorItem>()
+        && let Err(error) = item.0.set_text(live_cursor_label(on))
+    {
+        log::warn!("Could not update the tray menu: {error}");
+    }
+}
+
 pub fn setup(app: &AppHandle) -> AppResult<()> {
     let settings = app.state::<SettingsStore>().get();
     let open = MenuItem::with_id(app, "open", "Open Screen Tools", true, None::<&str>)?;
     let screenshot = MenuItem::with_id(app, "screenshot", "Take screenshot", true, None::<&str>)?;
     let live_draw = MenuItem::with_id(app, "live-draw", "Start Live Draw", true, None::<&str>)?;
+    let live_cursor = MenuItem::with_id(
+        app,
+        "live-cursor",
+        live_cursor_label(false),
+        true,
+        None::<&str>,
+    )?;
     let listeners = CheckMenuItem::with_id(
         app,
         "listeners",
@@ -27,11 +52,15 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
             &open,
             &screenshot,
             &live_draw,
+            #[cfg(windows)]
+            &live_cursor,
             &listeners,
             &separator,
             &exit,
         ],
     )?;
+
+    app.manage(LiveCursorItem(live_cursor));
 
     let icon = app
         .default_window_icon()
@@ -47,6 +76,7 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
             "open" => show_main(app),
             "screenshot" => start_session(app, HotkeySessionKind::Screenshot),
             "live-draw" => start_session(app, HotkeySessionKind::LiveDraw),
+            "live-cursor" => start_session(app, HotkeySessionKind::LiveCursor),
             "listeners" => toggle_listeners(app),
             "exit" => app.exit(0),
             _ => {}

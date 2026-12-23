@@ -28,6 +28,7 @@ pub fn save_settings(
     let saved = store.replace(settings)?;
     hotkeys.reload(&saved);
     crate::autostart::sync(&app, &saved);
+    crate::live_cursor::apply_settings(&app, &saved);
     if saved.save_folder_path != previous_folder {
         gallery::emit_changed(&app);
     }
@@ -44,6 +45,7 @@ pub fn reset_settings(
     let saved = store.reset()?;
     hotkeys.reload(&saved);
     crate::autostart::sync(&app, &saved);
+    crate::live_cursor::apply_settings(&app, &saved);
     if saved.save_folder_path != previous_folder {
         gallery::emit_changed(&app);
     }
@@ -159,13 +161,8 @@ pub fn open_editor(app: AppHandle, path: String) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub fn start_hotkey_listen(hotkeys: State<HotkeyService>, kind: String) -> AppResult<()> {
-    let session = match kind.as_str() {
-        "liveDraw" => HotkeySessionKind::LiveDraw,
-        _ => HotkeySessionKind::Screenshot,
-    };
-    hotkeys.begin_listen(session);
-    Ok(())
+pub fn start_hotkey_listen(hotkeys: State<HotkeyService>) {
+    hotkeys.begin_listen();
 }
 
 #[tauri::command]
@@ -173,7 +170,8 @@ pub fn cancel_hotkey_listen(hotkeys: State<HotkeyService>) {
     hotkeys.cancel_listen();
 }
 
-/// Starts a session from the main window. Creates windows, so it must not run on the main thread.
+/// Starts a session from the main window, or turns Live Cursor on or off. Creates windows, so it
+/// must not run on the main thread.
 #[tauri::command(async)]
 pub fn start_session(app: AppHandle, kind: HotkeySessionKind, minimize_app: bool) -> AppResult<()> {
     if app.state::<ActiveOverlay>().is_active() {
@@ -187,6 +185,11 @@ pub fn start_session(app: AppHandle, kind: HotkeySessionKind, minimize_app: bool
         crate::tray::show_main(&app);
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn is_live_cursor_on(live_cursor: State<crate::live_cursor::LiveCursor>) -> bool {
+    live_cursor.is_on()
 }
 
 #[tauri::command]

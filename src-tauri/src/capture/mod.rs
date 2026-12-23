@@ -92,6 +92,7 @@ fn end_capture_session(app: &AppHandle) {
     overlay::close_capture_overlays(app);
     *app.state::<CaptureState>().freeze.lock() = None;
     app.state::<ActiveOverlay>().end();
+    crate::live_cursor::resume(app);
 }
 
 fn open_screenshot_session(app: &AppHandle) -> AppResult<()> {
@@ -101,6 +102,7 @@ fn open_screenshot_session(app: &AppHandle) -> AppResult<()> {
         return Err(AppError::msg("The save location is a file, not a folder."));
     }
 
+    crate::live_cursor::suspend(app);
     let frames = capture_all_monitors()?;
     let snap_targets = snap::capture_snap_targets();
     let mut overlays = Vec::new();

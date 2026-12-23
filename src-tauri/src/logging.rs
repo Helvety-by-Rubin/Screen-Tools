@@ -12,7 +12,8 @@ struct FileLogger {
 
 impl Log for FileLogger {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        metadata.level() <= log::Level::Info
+        // The drawing library warns when a line is shorter than the gap between its dashes.
+        metadata.level() <= log::Level::Info && !metadata.target().starts_with("tiny_skia")
     }
 
     fn log(&self, record: &Record) {

@@ -1,6 +1,6 @@
 # Screen Tools
 
-Cross-platform screenshot capture, Live Draw overlay, and built-in PNG editor by [Helvety](https://helvety.com) for Windows, macOS, and Linux. Freeze the desktop, snap a window (Windows only for now) or drag a region, annotate the capture, or draw over the live screen.
+Cross-platform screenshot capture, Live Draw overlay, Live Cursor (Windows only for now), and built-in PNG editor by [Helvety](https://helvety.com) for Windows, macOS, and Linux. Freeze the desktop, snap a window (Windows only for now) or drag a region, annotate the capture, draw over the live screen, or make your cursor easy to follow.
 
 This repository is the public rewrite of the Windows WinUI app. It targets **Windows, macOS, and Linux** with a Rust + [Tauri 2](https://v2.tauri.app/) backend and a React + [shadcn/ui](https://ui.shadcn.com/) frontend.
 
@@ -11,11 +11,12 @@ This repository is the public rewrite of the Windows WinUI app. It targets **Win
 - **Screenshot:** global hotkey (default `Shift+S+S+S`, Windows only for now) freezes every monitor, dims outside the selection, snaps to windows (Windows only for now), and supports drag-region. A magnifier at the cursor shows the exact pixels and the size of the selection in screen pixels. Scroll to zoom in and out at the cursor for small details, also while dragging; middle-click zooms back out. The capture keeps its original resolution. Left-click saves, copies, and exits. Right-click saves and stays in the session. Esc or the same hotkey cancels.
 - **Overlay chrome:** hue-shifting gradient border, dashed chase, and pulse. Intensity: Subtle / Balanced / Bold.
 - **Live Draw:** global hotkey (default `Shift+D+D+D`, Windows only for now) opens a transparent overlay on the live desktop. Modifier-driven rectangle, arrow, line, circle, ellipse, freehand, and sparkle hold. Scroll to change the size of the next stroke, `Shift`+scroll its animation speed, `Ctrl`+scroll its color saturation; middle-click resets all three. Esc or the same hotkey rewinds the drawing and closes the overlay.
+- **Live Cursor (Windows only for now):** global hotkey (default `Shift+F+F+F`) turns on a larger cursor in the same animated colors, with a glow around it and animations that show what the mouse does: waves to the left for a left-click, waves to the right for a right-click, a full ring for the wheel button, and arrows up or down when you scroll. An optional comet tail follows the cursor (off by default). It stays on while you use other apps, until you press the hotkey again or stop it from the sidebar or tray menu. Choose the size, one fixed color, or your own Windows cursor in Settings. It pauses during a screenshot and while Live Draw is open. Apps that draw their own cursor keep it, and click and scroll animations do not show over apps that run as administrator.
 - **Gallery:** PNG captures grouped by day, week, and month, in a grid, large grid, or list. A timeline on the left jumps between periods, from today back through past years. Filter by date or type, and sort. Click opens the editor, Space previews at full size, right-click offers copy, rename, show in folder, and delete. Select several captures with Ctrl+click, Shift+click, Ctrl+A, or the checkboxes to copy or delete them together. Delete goes to the Recycle Bin on Windows and is permanent, after a confirmation, on macOS and Linux.
 - **Editor:** Select, Text, Arrow, Border, Highlight, Blur, Magnifier, Crop, Resize, and Color sampler; zoom, draggable layers, in-place text editing, undo/redo (including crop and resize), a prompt before closing with unsaved edits, and flattened PNG export as a new file or over the original.
 - **Window layout:** the app and editor open at 75% of the monitor up to a maximum size, centered, and remember their size and position.
-- **Start buttons:** start a screenshot or Live Draw from the sidebar. **Minimize** gets the app out of the way first, **Keep open** leaves it on screen, for example to capture it or draw on it.
-- **Tray and startup:** start a screenshot or Live Draw from the tray menu, close to tray, current-user autostart (on by default, can be turned off in Settings, no administrator rights), single instance.
+- **Start buttons:** start a screenshot, Live Draw, or Live Cursor from the sidebar. **Minimize** gets the app out of the way first, **Keep open** leaves it on screen, for example to capture it or draw on it.
+- **Tray and startup:** start a screenshot, Live Draw, or Live Cursor from the tray menu, close to tray, current-user autostart (on by default, can be turned off in Settings, no administrator rights), single instance.
 - **Updates:** checks GitHub for a new version after launch and every six hours, and shows a button in the sidebar when there is one. Click it to download, install, and restart. Nothing is downloaded or installed until you click, and automatic checks can be turned off in Settings. Portable copies link to the download page instead.
 - **Portable mode:** if a `portable` file sits next to the executable, settings, logs, cache, and default captures go to `./data`.
 
@@ -58,7 +59,7 @@ Those gaps are known. X11 is the supported Linux path today. Details: [docs/linu
 
 ## Platform permissions
 
-- **Windows:** low-level keyboard hook for global hotkeys; no admin.
+- **Windows:** low-level keyboard hook for global hotkeys, and a low-level mouse hook for click and scroll animations while Live Cursor is on; no admin.
 - **macOS:** Screen Recording if the OS prompts for capture. Global hotkeys are not available yet.
 - **Linux:** see Wayland notes above.
 

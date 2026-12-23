@@ -2,6 +2,7 @@ import {
   CameraIcon,
   InfoIcon,
   ImagesIcon,
+  MousePointerClickIcon,
   PenLineIcon,
   SettingsIcon,
 } from "lucide-react"
@@ -27,6 +28,7 @@ import {
   SidebarRail,
 } from "@/components/ui/sidebar"
 import { UpdateButton } from "@/components/update-button"
+import { IS_WINDOWS } from "@/lib/platform"
 import type { RouteId } from "@/lib/types"
 
 type AppShellProps = {
@@ -111,6 +113,17 @@ export function AppShell({
                         Live Draw
                       </SidebarMenuSubButton>
                     </SidebarMenuSubItem>
+                    {IS_WINDOWS ? (
+                      <SidebarMenuSubItem>
+                        <SidebarMenuSubButton
+                          isActive={route === "settings-livecursor"}
+                          onClick={() => onRouteChange("settings-livecursor")}
+                        >
+                          <MousePointerClickIcon />
+                          Live Cursor
+                        </SidebarMenuSubButton>
+                      </SidebarMenuSubItem>
+                    ) : null}
                   </SidebarMenuSub>
                 </SidebarMenuItem>
                 <SidebarMenuItem>

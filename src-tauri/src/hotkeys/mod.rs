@@ -23,6 +23,7 @@ use chord::ChordMatcher;
 pub enum HotkeySessionKind {
     Screenshot,
     LiveDraw,
+    LiveCursor,
 }
 
 pub struct HotkeyService {
@@ -32,23 +33,23 @@ pub struct HotkeyService {
 }
 
 struct HotkeyRuntime {
-    capture: Option<ChordBinding>,
-    live_draw: Option<ChordBinding>,
-    capture_matcher: ChordMatcher,
-    live_draw_matcher: ChordMatcher,
-    listen_kind: Option<HotkeySessionKind>,
+    hotkeys: Vec<SessionHotkey>,
+    listening: bool,
     listen_buffer: Vec<u32>,
     listen_modifiers: u32,
+}
+
+struct SessionHotkey {
+    kind: HotkeySessionKind,
+    binding: ChordBinding,
+    matcher: ChordMatcher,
 }
 
 impl HotkeyRuntime {
     fn from_settings(settings: &AppSettings) -> Self {
         let mut runtime = Self {
-            capture: None,
-            live_draw: None,
-            capture_matcher: ChordMatcher::default(),
-            live_draw_matcher: ChordMatcher::default(),
-            listen_kind: None,
+            hotkeys: Vec::new(),
+            listening: false,
             listen_buffer: Vec::new(),
             listen_modifiers: 0,
         };
@@ -57,23 +58,31 @@ impl HotkeyRuntime {
     }
 
     fn reload(&mut self, settings: &AppSettings) {
-        self.capture_matcher.reset();
-        self.live_draw_matcher.reset();
-        if !settings.global_hotkey_listeners_enabled {
-            self.capture = None;
-            self.live_draw = None;
-            return;
-        }
-        self.capture = if settings.capture_hotkey_enabled {
-            Some(to_binding(&settings.screenshot_hotkey))
-        } else {
-            None
-        };
-        self.live_draw = if settings.live_draw_enabled {
-            Some(to_binding(&settings.live_draw_hotkey))
-        } else {
-            None
-        };
+        self.hotkeys = [
+            (
+                HotkeySessionKind::Screenshot,
+                settings.capture_hotkey_enabled,
+                &settings.screenshot_hotkey,
+            ),
+            (
+                HotkeySessionKind::LiveDraw,
+                settings.live_draw_enabled,
+                &settings.live_draw_hotkey,
+            ),
+            (
+                HotkeySessionKind::LiveCursor,
+                settings.live_cursor_enabled,
+                &settings.live_cursor_hotkey,
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, enabled, _)| settings.global_hotkey_listeners_enabled && *enabled)
+        .map(|(kind, _, hotkey)| SessionHotkey {
+            kind,
+            binding: to_binding(hotkey),
+            matcher: ChordMatcher::default(),
+        })
+        .collect();
     }
 }
 
@@ -102,23 +111,25 @@ impl HotkeyService {
         self.inner.lock().reload(settings);
     }
 
-    pub fn begin_listen(&self, kind: HotkeySessionKind) {
+    pub fn begin_listen(&self) {
         let mut runtime = self.inner.lock();
-        runtime.listen_kind = Some(kind);
+        runtime.listening = true;
         runtime.listen_buffer.clear();
         runtime.listen_modifiers = 0;
-        runtime.capture_matcher.reset();
-        runtime.live_draw_matcher.reset();
+        for hotkey in &mut runtime.hotkeys {
+            hotkey.matcher.reset();
+        }
     }
 
     pub fn cancel_listen(&self) {
         let mut runtime = self.inner.lock();
-        runtime.listen_kind = None;
+        runtime.listening = false;
         runtime.listen_buffer.clear();
     }
 }
 
-/// Starts a session and shows a failure in the main window. Returns whether it started.
+/// Starts a session, or turns Live Cursor on or off, and shows a failure in the main window.
+/// Returns whether it worked.
 pub fn emit_session(app: &AppHandle, kind: HotkeySessionKind) -> bool {
     let (name, result) = match kind {
         HotkeySessionKind::Screenshot => (
@@ -129,6 +140,7 @@ pub fn emit_session(app: &AppHandle, kind: HotkeySessionKind) -> bool {
             "Live Draw",
             crate::livedraw::start_live_draw_session(app.clone()),
         ),
+        HotkeySessionKind::LiveCursor => ("Live Cursor", crate::live_cursor::toggle(app)),
     };
     if let Err(error) = &result {
         log::error!("{kind:?} session failed: {error}");

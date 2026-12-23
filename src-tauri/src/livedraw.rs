@@ -104,6 +104,8 @@ fn open_live_draw_session(app: &AppHandle) -> AppResult<()> {
         intensity: settings.screenshot_border_intensity,
         shape_modifiers: settings.live_draw_shape_modifiers,
     };
+    // Live Draw has its own effects for clicks and scrolling.
+    crate::live_cursor::suspend(app);
     // The overlay page reads the payload as soon as it loads.
     *app.state::<LiveDrawState>().payload.lock() = Some(payload);
     overlay::show_live_draw_overlay(app, f64::from(min_x), f64::from(min_y), width, height)?;
@@ -114,6 +116,7 @@ fn release_live_draw(app: &AppHandle) {
     overlay::close_live_draw(app);
     *app.state::<LiveDrawState>().payload.lock() = None;
     app.state::<ActiveOverlay>().end();
+    crate::live_cursor::resume(app);
 }
 
 pub fn end_live_draw(app: &AppHandle) {

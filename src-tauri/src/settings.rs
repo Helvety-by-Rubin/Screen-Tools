@@ -12,8 +12,6 @@ use crate::paths::{AppPaths, default_save_folder};
 
 pub const MAX_HOTKEY_SEQUENCE_LENGTH: usize = 5;
 pub const MOD_SHIFT: u32 = 0x0004;
-pub const VK_S: u32 = 0x53;
-pub const VK_D: u32 = 0x44;
 
 /// Helvety fuchsia, used for annotation strokes at full opacity.
 const DEFAULT_PRIMARY_COLOR: &str = "#FF0066";
@@ -49,6 +47,18 @@ pub enum LiveDrawModifier {
     None,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum LiveCursorStyle {
+    /// The shifting colors of the animated border.
+    #[default]
+    Animated,
+    /// One color for the cursor, glow, and pulses.
+    Solid,
+    /// Keeps the user's own cursors.
+    System,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct HotkeySettings {
@@ -59,19 +69,28 @@ pub struct HotkeySettings {
 
 impl HotkeySettings {
     pub fn screenshot_default() -> Self {
-        Self {
-            modifiers: MOD_SHIFT,
-            sequence: vec![VK_S, VK_S, VK_S],
-            display: "Shift+S+S+S".to_string(),
-        }
+        Self::shift_three_times('S')
     }
 
     pub fn live_draw_default() -> Self {
+        Self::shift_three_times('D')
+    }
+
+    pub fn live_cursor_default() -> Self {
+        Self::shift_three_times('F')
+    }
+
+    /// The virtual key code of a letter is its uppercase ASCII code.
+    fn shift_three_times(letter: char) -> Self {
         Self {
             modifiers: MOD_SHIFT,
-            sequence: vec![VK_D, VK_D, VK_D],
-            display: "Shift+D+D+D".to_string(),
+            sequence: vec![u32::from(letter); 3],
+            display: format!("Shift+{letter}+{letter}+{letter}"),
         }
+    }
+
+    fn same_keys(&self, other: &Self) -> bool {
+        self.modifiers == other.modifiers && self.sequence == other.sequence
     }
 }
 
@@ -194,6 +213,26 @@ pub struct AppSettings {
     pub live_draw_free_draw_enabled: bool,
     pub live_draw_sparkle_enabled: bool,
     pub live_draw_shape_modifiers: LiveDrawShapeModifiers,
+    /// Missing in settings files from before Live Cursor, like the fields below.
+    #[serde(default = "HotkeySettings::live_cursor_default")]
+    pub live_cursor_hotkey: HotkeySettings,
+    #[serde(default = "enabled")]
+    pub live_cursor_enabled: bool,
+    #[serde(default)]
+    pub live_cursor_style: LiveCursorStyle,
+    #[serde(default = "primary_color")]
+    pub live_cursor_color_hex: String,
+    /// Percentage of the normal Windows cursor size.
+    #[serde(default = "double_percent")]
+    pub live_cursor_size: i32,
+    #[serde(default = "enabled")]
+    pub live_cursor_glow_enabled: bool,
+    #[serde(default = "enabled")]
+    pub live_cursor_pulses_enabled: bool,
+    #[serde(default = "enabled")]
+    pub live_cursor_scroll_enabled: bool,
+    #[serde(default)]
+    pub live_cursor_tail_enabled: bool,
     pub editor: EditorUiSettings,
 }
 
@@ -205,6 +244,23 @@ fn full_percent() -> i32 {
     100
 }
 
+fn double_percent() -> i32 {
+    200
+}
+
+fn primary_color() -> String {
+    DEFAULT_PRIMARY_COLOR.to_string()
+}
+
+/// Reads a `#RRGGBB` color.
+pub fn parse_rgb(hex: &str) -> Option<[u8; 3]> {
+    let digits = hex.strip_prefix('#').filter(|digits| digits.len() == 6)?;
+    let value = u32::from_str_radix(digits, 16).ok()?;
+    let [_, r, g, b] = value.to_be_bytes();
+    Some([r, g, b])
+}
+
+const CURSOR_SIZE_RANGE: RangeInclusive<i32> = 100..=400;
 const STROKE_THICKNESS_RANGE: RangeInclusive<i32> = 1..=24;
 const ANIMATION_SPEED_RANGE: RangeInclusive<i32> = 0..=300;
 const COLOR_SATURATION_RANGE: RangeInclusive<i32> = 0..=100;
@@ -250,6 +306,15 @@ impl Default for AppSettings {
             live_draw_free_draw_enabled: true,
             live_draw_sparkle_enabled: true,
             live_draw_shape_modifiers: LiveDrawShapeModifiers::default(),
+            live_cursor_hotkey: HotkeySettings::live_cursor_default(),
+            live_cursor_enabled: true,
+            live_cursor_style: LiveCursorStyle::Animated,
+            live_cursor_color_hex: primary_color(),
+            live_cursor_size: double_percent(),
+            live_cursor_glow_enabled: true,
+            live_cursor_pulses_enabled: true,
+            live_cursor_scroll_enabled: true,
+            live_cursor_tail_enabled: false,
             editor: EditorUiSettings::default(),
         }
     }
@@ -417,16 +482,46 @@ fn migrate_settings(settings: &mut AppSettings) -> bool {
         settings.editor.primary_color_hex = DEFAULT_PRIMARY_COLOR.to_string();
         changed = true;
     }
+    // The keys may already be in use from before Live Cursor existed.
+    let taken = |hotkey: &HotkeySettings| {
+        hotkey.same_keys(&settings.screenshot_hotkey)
+            || hotkey.same_keys(&settings.live_draw_hotkey)
+    };
+    if taken(&settings.live_cursor_hotkey)
+        && let Some(free) = ['F', 'C', 'G']
+            .map(HotkeySettings::shift_three_times)
+            .into_iter()
+            .find(|hotkey| !taken(hotkey))
+    {
+        settings.live_cursor_hotkey = free;
+        changed = true;
+    }
     changed
 }
 
 fn validate_settings(settings: &AppSettings) -> AppResult<()> {
     validate_hotkey(&settings.screenshot_hotkey, "Screenshot")?;
     validate_hotkey(&settings.live_draw_hotkey, "Live Draw")?;
-    if settings.screenshot_hotkey == settings.live_draw_hotkey {
-        return Err(AppError::msg(
-            "Screenshot and Live Draw hotkeys must be different.",
-        ));
+    validate_hotkey(&settings.live_cursor_hotkey, "Live Cursor")?;
+    let hotkeys = [
+        (&settings.screenshot_hotkey, "Screenshot"),
+        (&settings.live_draw_hotkey, "Live Draw"),
+        (&settings.live_cursor_hotkey, "Live Cursor"),
+    ];
+    for (index, (hotkey, label)) in hotkeys.iter().enumerate() {
+        for (other, other_label) in &hotkeys[index + 1..] {
+            if hotkey.same_keys(other) {
+                return Err(AppError::msg(format!(
+                    "{label} and {other_label} hotkeys must be different."
+                )));
+            }
+        }
+    }
+    if !CURSOR_SIZE_RANGE.contains(&settings.live_cursor_size) {
+        return Err(AppError::msg("Live Cursor size must be 100–400 percent."));
+    }
+    if parse_rgb(&settings.live_cursor_color_hex).is_none() {
+        return Err(AppError::msg("Live Cursor color must look like #FF0066."));
     }
     if !STROKE_THICKNESS_RANGE.contains(&settings.live_draw_stroke_thickness) {
         return Err(AppError::msg("Live Draw line thickness must be 1–24."));
@@ -469,11 +564,42 @@ mod tests {
             "checkForUpdates",
             "liveDrawAnimationSpeed",
             "liveDrawColorSaturation",
+            "liveCursorHotkey",
+            "liveCursorEnabled",
+            "liveCursorStyle",
+            "liveCursorColorHex",
+            "liveCursorSize",
+            "liveCursorGlowEnabled",
+            "liveCursorPulsesEnabled",
+            "liveCursorScrollEnabled",
+            "liveCursorTailEnabled",
         ] {
             assert!(object.remove(added_later).is_some(), "{added_later}");
         }
         let loaded: AppSettings = serde_json::from_value(json).expect("deserialize");
         assert_eq!(loaded, settings);
+    }
+
+    #[test]
+    fn new_live_cursor_hotkey_avoids_keys_in_use() {
+        let mut settings = AppSettings {
+            screenshot_hotkey: HotkeySettings::live_cursor_default(),
+            live_draw_hotkey: HotkeySettings::shift_three_times('C'),
+            ..Default::default()
+        };
+        assert!(validate_settings(&settings).is_err());
+        assert!(migrate_settings(&mut settings));
+        assert_eq!(settings.live_cursor_hotkey.display, "Shift+G+G+G");
+        validate_settings(&settings).expect("no conflict left");
+        assert!(!migrate_settings(&mut settings));
+    }
+
+    #[test]
+    fn colors_are_read_as_red_green_blue() {
+        assert_eq!(parse_rgb("#FF0066"), Some([255, 0, 102]));
+        for invalid in ["FF0066", "#FF00", "#GG0066", "#FFFF0066", ""] {
+            assert_eq!(parse_rgb(invalid), None, "{invalid}");
+        }
     }
 
     #[test]

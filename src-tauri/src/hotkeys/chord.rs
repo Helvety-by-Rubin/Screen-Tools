@@ -146,7 +146,9 @@ pub fn modifiers_from_key_states(ctrl: bool, alt: bool, shift: bool, win: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{HotkeySettings, VK_S};
+    use crate::settings::HotkeySettings;
+
+    const VK_S: u32 = 0x53;
 
     fn binding() -> ChordBinding {
         let hotkey = HotkeySettings::screenshot_default();

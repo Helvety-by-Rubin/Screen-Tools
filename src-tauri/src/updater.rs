@@ -289,8 +289,11 @@ fn install_package(app: &AppHandle, update: &Update, package: &[u8]) -> AppResul
     {
         log::warn!("Could not write the update marker: {error}");
     }
+    // The installer ends the process without the usual exit event.
+    crate::live_cursor::shut_down(app);
     if let Err(error) = update.install(package) {
         log::error!("Update installation failed: {error}");
+        crate::live_cursor::show_state(app, false);
         if let Some(marker) = &marker {
             let _ = std::fs::remove_file(marker);
         }

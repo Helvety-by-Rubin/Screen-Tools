@@ -68,7 +68,7 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor="listeners">Global hotkeys</FieldLabel>
-                <FieldDescription>Turns the screenshot and Live Draw hotkeys on or off together. Windows only for now.</FieldDescription>
+                <FieldDescription>Turns the screenshot, Live Draw, and Live Cursor hotkeys on or off together. Windows only for now.</FieldDescription>
               </FieldContent>
               <Switch
                 id="listeners"
@@ -108,7 +108,7 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
       <Card size="sm">
         <CardHeader>
           <CardTitle>Animated border</CardTitle>
-          <CardDescription>How strongly the animated colors show around screenshot selections and in Live Draw.</CardDescription>
+          <CardDescription>How strongly the animated colors show around screenshot selections, in Live Draw, and in Live Cursor.</CardDescription>
         </CardHeader>
         <CardContent>
           <ToggleGroup

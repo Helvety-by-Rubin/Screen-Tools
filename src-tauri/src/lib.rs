@@ -7,6 +7,7 @@ mod error;
 mod gallery;
 mod geometry;
 mod hotkeys;
+mod live_cursor;
 mod livedraw;
 mod logging;
 mod main_window;
@@ -66,6 +67,7 @@ pub fn run() {
             commands::start_hotkey_listen,
             commands::cancel_hotkey_listen,
             commands::start_session,
+            commands::is_live_cursor_on,
             commands::overlay_poll_cancel,
             commands::overlay_bootstrap,
             commands::overlay_pixels,
@@ -95,8 +97,10 @@ pub fn run() {
             app.manage(ActiveOverlay::new());
             app.manage(CaptureState::new());
             app.manage(livedraw::LiveDrawState::new());
+            app.manage(live_cursor::LiveCursor::new());
             app.manage(updater::UpdateState::new());
             app.manage(Mutex::new(paths));
+            live_cursor::recover(app.handle());
 
             if let Some(window) = app.get_webview_window("main") {
                 if let Err(error) = window_state::apply(&window, window_state::WindowKind::Main) {
@@ -131,6 +135,11 @@ pub fn run() {
             updater::start_background_checks(app.handle());
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Screen Tools");
+        .build(tauri::generate_context!())
+        .expect("error while running Screen Tools")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                live_cursor::shut_down(app);
+            }
+        });
 }

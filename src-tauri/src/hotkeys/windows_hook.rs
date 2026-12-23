@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::chord::{VK_ESCAPE, is_modifier_key, modifiers_from_key_states};
-use super::{HotkeyRuntime, HotkeySessionKind, emit_session};
+use super::{HotkeyRuntime, emit_session};
 use crate::error::{AppError, AppResult};
 use crate::overlay::ActiveOverlay;
 
@@ -169,10 +169,10 @@ fn handle_key(shared: Arc<HookShared>, message: u32, virtual_key: u32) -> KeyAct
 
     {
         let mut runtime = shared.runtime.lock();
-        if runtime.listen_kind.is_some() {
+        if runtime.listening {
             if message == WM_KEYUP || message == WM_SYSKEYUP {
                 if virtual_key == VK_ESCAPE {
-                    runtime.listen_kind = None;
+                    runtime.listening = false;
                     runtime.listen_buffer.clear();
                     let _ = shared.app.emit("hotkey-listen-cancelled", ());
                 } else if !is_modifier_key(virtual_key)
@@ -190,7 +190,7 @@ fn handle_key(shared: Arc<HookShared>, message: u32, virtual_key: u32) -> KeyAct
                     };
                     let _ = shared.app.emit("hotkey-listen-step", payload.clone());
                     if runtime.listen_buffer.len() >= 3 {
-                        runtime.listen_kind = None;
+                        runtime.listening = false;
                         let _ = shared.app.emit("hotkey-listen-complete", payload);
                     }
                 }
@@ -206,42 +206,30 @@ fn handle_key(shared: Arc<HookShared>, message: u32, virtual_key: u32) -> KeyAct
                     eat = true;
                 }
             } else {
-                if let Some(binding) = runtime.capture.clone() {
-                    runtime
-                        .capture_matcher
-                        .on_key_down(virtual_key, modifiers, &binding);
-                }
-                if let Some(binding) = runtime.live_draw.clone() {
-                    runtime
-                        .live_draw_matcher
-                        .on_key_down(virtual_key, modifiers, &binding);
+                for hotkey in &mut runtime.hotkeys {
+                    hotkey
+                        .matcher
+                        .on_key_down(virtual_key, modifiers, &hotkey.binding);
                 }
             }
         } else if message == WM_KEYUP || message == WM_SYSKEYUP {
-            let capture_done = runtime.capture.clone().is_some_and(|binding| {
-                runtime
-                    .capture_matcher
-                    .on_key_up(virtual_key, modifiers, &binding, now)
-            });
-            let live_done = runtime.live_draw.clone().is_some_and(|binding| {
-                runtime
-                    .live_draw_matcher
-                    .on_key_up(virtual_key, modifiers, &binding, now)
-            });
-            if capture_done {
+            let mut completed = None;
+            // Every matcher has to see the key, also after another one completed.
+            for hotkey in &mut runtime.hotkeys {
+                if hotkey
+                    .matcher
+                    .on_key_up(virtual_key, modifiers, &hotkey.binding, now)
+                {
+                    completed = completed.or(Some(hotkey.kind));
+                }
+            }
+            if let Some(kind) = completed {
                 if let Some(overlay) = shared.app.try_state::<ActiveOverlay>()
-                    && overlay.cancel_if_kind(HotkeySessionKind::Screenshot)
+                    && overlay.cancel_if_kind(kind)
                 {
                     return KeyAction::Pass;
                 }
-                triggered = Some(HotkeySessionKind::Screenshot);
-            } else if live_done {
-                if let Some(overlay) = shared.app.try_state::<ActiveOverlay>()
-                    && overlay.cancel_if_kind(HotkeySessionKind::LiveDraw)
-                {
-                    return KeyAction::Pass;
-                }
-                triggered = Some(HotkeySessionKind::LiveDraw);
+                triggered = Some(kind);
             }
         }
     }

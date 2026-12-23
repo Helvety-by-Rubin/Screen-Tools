@@ -9,6 +9,7 @@ import type { AppSettings, RouteId, SessionNotice } from "@/lib/types"
 import { AboutPage } from "@/pages/about-page"
 import { GalleryPage } from "@/pages/gallery-page"
 import { GeneralSettingsPage } from "@/pages/general-settings-page"
+import { LiveCursorSettingsPage } from "@/pages/live-cursor-settings-page"
 import { LiveDrawSettingsPage } from "@/pages/livedraw-settings-page"
 import { ScreenshotSettingsPage } from "@/pages/screenshot-settings-page"
 
@@ -73,6 +74,9 @@ export default function App() {
         ) : null}
         {route === "settings-livedraw" ? (
           <LiveDrawSettingsPage settings={settings} onChange={persist} />
+        ) : null}
+        {route === "settings-livecursor" ? (
+          <LiveCursorSettingsPage settings={settings} onChange={persist} />
         ) : null}
         {route === "about" ? <AboutPage /> : null}
       </AppShell>

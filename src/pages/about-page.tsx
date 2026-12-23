@@ -42,7 +42,7 @@ export function AboutPage() {
       <header className="flex flex-col gap-1">
         <h1 className="font-heading text-xl">About</h1>
         <p className="text-sm text-muted-foreground">
-          Cross-platform screenshot, Live Draw, and PNG editor. Licensed AGPL-3.0-or-later.
+          Cross-platform screenshot, Live Draw, and PNG editor, with Live Cursor on Windows. Licensed AGPL-3.0-or-later.
         </p>
       </header>
       <Card size="sm">

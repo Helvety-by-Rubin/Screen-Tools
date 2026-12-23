@@ -1,7 +1,7 @@
 [package]
 name = "helvety-screen-tools"
-version = "0.7.0"
-description = "Screen Tools — screenshot, Live Draw, and PNG editor"
+version = "0.8.0"
+description = "Screen Tools — screenshot, Live Draw, Live Cursor, and PNG editor"
 authors = ["Helvety by Rubin"]
 edition = "2024"
 license = "AGPL-3.0-or-later"
@@ -33,12 +33,14 @@ thiserror = "2"
 xcap = "0.10"
 
 [target.'cfg(windows)'.dependencies]
+tiny-skia = { version = "0.12", default-features = false, features = ["simd", "std"] }
 windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
+    "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

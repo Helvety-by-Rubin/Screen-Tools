@@ -70,16 +70,21 @@ export function openEditor(path: string) {
   return invoke<void>("open_editor", { path })
 }
 
-export function startHotkeyListen(kind: SessionKind) {
-  return invoke<void>("start_hotkey_listen", { kind })
+export function startHotkeyListen() {
+  return invoke<void>("start_hotkey_listen")
 }
 
 export function cancelHotkeyListen() {
   return invoke<void>("cancel_hotkey_listen")
 }
 
+/** Live Cursor is turned off instead when it is already on. */
 export function startSession(kind: SessionKind, minimizeApp: boolean) {
   return invoke<void>("start_session", { kind, minimizeApp })
+}
+
+export function isLiveCursorOn() {
+  return invoke<boolean>("is_live_cursor_on")
 }
 
 /** Tauri commands reject with a plain string, not an `Error`. */

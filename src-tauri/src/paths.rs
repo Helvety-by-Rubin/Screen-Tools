@@ -53,6 +53,11 @@ impl AppPaths {
         self.config_dir.join("show-after-update")
     }
 
+    /// Exists while Live Cursor has replaced the system cursors.
+    pub fn live_cursor_marker_file(&self) -> PathBuf {
+        self.config_dir.join("live-cursor-on")
+    }
+
     pub fn log_file(&self) -> PathBuf {
         self.log_dir.join("app.log")
     }

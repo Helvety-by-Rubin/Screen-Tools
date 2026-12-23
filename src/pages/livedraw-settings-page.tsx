@@ -78,8 +78,7 @@ export function LiveDrawSettingsPage({ settings, onChange }: Props) {
             </Field>
             <HotkeyField
               label="Live Draw hotkey"
-              description="Three keys, with optional modifiers. Must differ from the screenshot hotkey. Default is Shift+D+D+D."
-              kind="liveDraw"
+              description="Three keys, with optional modifiers. Must differ from the other hotkeys. Default is Shift+D+D+D."
               value={settings.liveDrawHotkey}
               onChange={(liveDrawHotkey) => void patch({ liveDrawHotkey })}
             />
