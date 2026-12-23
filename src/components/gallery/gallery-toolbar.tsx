@@ -1,6 +1,7 @@
-import { Grid2x2Icon, Grid3x3Icon, InfoIcon, ListIcon } from "lucide-react"
+import { Grid2x2Icon, Grid3x3Icon, InfoIcon, ListIcon, XIcon } from "lucide-react"
 import { cn } from "cn"
 
+import { Button } from "@/components/ui/button"
 import {
   Select,
   SelectContent,
@@ -10,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useDismissed } from "@/hooks/use-dismissed"
 import {
   DATE_LABELS,
   KIND_LABELS,
@@ -41,6 +43,8 @@ export function GalleryToolbar({
   onPrefsChange,
   showEditHint,
 }: GalleryToolbarProps) {
+  const [hintDismissed, dismissHint] = useDismissed("gallery-edit-hint")
+
   return (
     <div role="group" aria-label="Filter, sort, and view" className="flex flex-wrap items-center gap-2">
       <Picker
@@ -61,16 +65,28 @@ export function GalleryToolbar({
         value={prefs.sort}
         onChange={(sort) => onPrefsChange({ sort })}
       />
-      {/* Keeps its space while hidden, so nothing jumps. */}
-      <p
-        className={cn(
-          "flex h-8 items-center gap-1.5 rounded-lg bg-muted px-2.5 text-xs text-muted-foreground",
-          !showEditHint && "invisible",
-        )}
-      >
-        <InfoIcon className="size-3.5 shrink-0" />
-        Click an image to edit, hold to rename
-      </p>
+      {/* Keeps its space while hidden, so nothing jumps, until it is dismissed for good. */}
+      {!hintDismissed ? (
+        <div
+          className={cn(
+            "flex h-8 items-center gap-1.5 rounded-lg bg-orange-400 pr-1 pl-2.5 text-xs font-medium text-orange-950",
+            !showEditHint && "invisible",
+          )}
+        >
+          <InfoIcon className="size-3.5 shrink-0" />
+          Click an image to edit, hold to rename
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Dismiss hint"
+            title="Dismiss"
+            className="hover:bg-orange-950/15 hover:text-orange-950 focus-visible:border-orange-950 focus-visible:ring-orange-950/50 dark:hover:bg-orange-950/15"
+            onClick={dismissHint}
+          >
+            <XIcon />
+          </Button>
+        </div>
+      ) : null}
       <ToggleGroup
         variant="outline"
         spacing={0}
@@ -111,7 +127,7 @@ function Picker<T extends string>({
         if (next !== null) onChange(next as T)
       }}
     >
-      <SelectTrigger aria-label={label} className="w-34">
+      <SelectTrigger aria-label={label} className="min-w-30">
         <SelectValue />
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>

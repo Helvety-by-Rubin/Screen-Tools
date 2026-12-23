@@ -8,6 +8,7 @@ import {
 } from "lucide-react"
 
 import { HelvetyMark } from "@/components/helvety-mark"
+import { PrivacyNote } from "@/components/privacy-note"
 import { SessionLauncher } from "@/components/session-launcher"
 import {
   Sidebar,
@@ -56,6 +57,7 @@ export function AppShell({
           </div>
         </SidebarHeader>
         <SidebarContent>
+          <PrivacyNote />
           <SessionLauncher settings={settings} />
           <SidebarGroup>
             <SidebarGroupLabel>Library</SidebarGroupLabel>
