@@ -17,7 +17,7 @@ import {
 import { useLiveCursor } from "@/hooks/use-live-cursor"
 import { errorMessage, startSession } from "@/lib/api"
 import { IS_WINDOWS } from "@/lib/platform"
-import type { SessionKind } from "@/lib/types"
+import type { AppSettings, SessionKind } from "@/lib/types"
 
 const TOOLS: { kind: SessionKind; label: string; action: string; icon: typeof CameraIcon }[] = [
   { kind: "screenshot", label: "Screenshot", action: "take a screenshot", icon: CameraIcon },
@@ -45,43 +45,61 @@ async function launch(kind: SessionKind, minimizeApp: boolean) {
   }
 }
 
+/** The hotkey that starts a tool, or nothing while it is off or not available. */
+function activeHotkey(settings: AppSettings, kind: SessionKind) {
+  if (!IS_WINDOWS || !settings.globalHotkeyListenersEnabled) {
+    return undefined
+  }
+  const [enabled, hotkey] = {
+    screenshot: [settings.captureHotkeyEnabled, settings.screenshotHotkey] as const,
+    liveDraw: [settings.liveDrawEnabled, settings.liveDrawHotkey] as const,
+    liveCursor: [settings.liveCursorEnabled, settings.liveCursorHotkey] as const,
+  }[kind]
+  return enabled ? hotkey.display : undefined
+}
+
 /** Starts a screenshot, Live Draw, or Live Cursor, with the app minimized first or left on screen. */
-export function SessionLauncher() {
+export function SessionLauncher({ settings }: { settings: AppSettings }) {
   const liveCursorOn = useLiveCursor()
 
-  return TOOLS.map(({ kind, label, action, icon: ToolIcon }) => (
-    <SidebarGroup key={kind}>
-      {/* The icon stays when the sidebar is collapsed, to tell the groups apart. */}
-      <SidebarGroupLabel className="gap-2 group-data-[collapsible=icon]:mt-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:opacity-100">
-        <ToolIcon />
-        <span className="group-data-[collapsible=icon]:hidden">{label}</span>
-      </SidebarGroupLabel>
-      <SidebarGroupContent
-        role="group"
-        aria-label={label}
-        className="flex divide-x divide-sidebar-border overflow-hidden rounded-md bg-background ring-1 ring-sidebar-border group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:divide-x-0 group-data-[collapsible=icon]:divide-y"
-      >
-        {kind === "liveCursor" && liveCursorOn ? (
-          <LauncherButton
-            label="Stop"
-            description="Stop Live Cursor"
-            icon={SquareIcon}
-            onClick={() => void launch(kind, false)}
-          />
-        ) : (
-          MODES.map(({ minimizeApp, label: mode, icon }) => (
+  return TOOLS.map(({ kind, label, action, icon: ToolIcon }) => {
+    const hotkey = activeHotkey(settings, kind)
+    return (
+      <SidebarGroup key={kind}>
+        {/* The icon stays when the sidebar is collapsed, to tell the groups apart. */}
+        <SidebarGroupLabel className="gap-2 group-data-[collapsible=icon]:mt-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:opacity-100">
+          <ToolIcon />
+          <span className="truncate group-data-[collapsible=icon]:hidden" title={hotkey}>
+            {hotkey ? `${label} (${hotkey})` : label}
+          </span>
+        </SidebarGroupLabel>
+        <SidebarGroupContent
+          role="group"
+          aria-label={label}
+          className="flex divide-x divide-sidebar-border overflow-hidden rounded-md bg-background ring-1 ring-sidebar-border group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:divide-x-0 group-data-[collapsible=icon]:divide-y"
+        >
+          {kind === "liveCursor" && liveCursorOn ? (
             <LauncherButton
-              key={mode}
-              label={mode}
-              description={`${mode} and ${action}`}
-              icon={icon}
-              onClick={() => void launch(kind, minimizeApp)}
+              label="Stop"
+              description="Stop Live Cursor"
+              icon={SquareIcon}
+              onClick={() => void launch(kind, false)}
             />
-          ))
-        )}
-      </SidebarGroupContent>
-    </SidebarGroup>
-  ))
+          ) : (
+            MODES.map(({ minimizeApp, label: mode, icon }) => (
+              <LauncherButton
+                key={mode}
+                label={mode}
+                description={`${mode} and ${action}`}
+                icon={icon}
+                onClick={() => void launch(kind, minimizeApp)}
+              />
+            ))
+          )}
+        </SidebarGroupContent>
+      </SidebarGroup>
+    )
+  })
 }
 
 function LauncherButton({

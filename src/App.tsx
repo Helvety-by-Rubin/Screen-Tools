@@ -59,7 +59,7 @@ export default function App() {
 
   return (
     <>
-      <AppShell route={route} onRouteChange={setRoute} listenersEnabled={settings.globalHotkeyListenersEnabled}>
+      <AppShell route={route} onRouteChange={setRoute} settings={settings}>
         {route === "gallery" ? (
           <GalleryPage
             listenersEnabled={settings.globalHotkeyListenersEnabled}

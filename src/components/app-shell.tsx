@@ -29,19 +29,19 @@ import {
 } from "@/components/ui/sidebar"
 import { UpdateButton } from "@/components/update-button"
 import { IS_WINDOWS } from "@/lib/platform"
-import type { RouteId } from "@/lib/types"
+import type { AppSettings, RouteId } from "@/lib/types"
 
 type AppShellProps = {
   route: RouteId
   onRouteChange: (route: RouteId) => void
-  listenersEnabled: boolean
+  settings: AppSettings
   children: React.ReactNode
 }
 
 export function AppShell({
   route,
   onRouteChange,
-  listenersEnabled,
+  settings,
   children,
 }: AppShellProps) {
   return (
@@ -57,7 +57,7 @@ export function AppShell({
           </div>
         </SidebarHeader>
         <SidebarContent>
-          <SessionLauncher />
+          <SessionLauncher settings={settings} />
           <SidebarGroup>
             <SidebarGroupLabel>Library</SidebarGroupLabel>
             <SidebarGroupContent>
@@ -138,7 +138,7 @@ export function AppShell({
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
-          {!listenersEnabled ? (
+          {!settings.globalHotkeyListenersEnabled ? (
             <p className="px-4 text-xs text-muted-foreground">
               Global hotkeys are off.
             </p>
