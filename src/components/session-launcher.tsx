@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/sidebar"
 import { useLiveCursor } from "@/hooks/use-live-cursor"
 import { errorMessage, startSession } from "@/lib/api"
+import { activeHotkey } from "@/lib/hotkeys"
 import { IS_WINDOWS } from "@/lib/platform"
 import type { AppSettings, SessionKind } from "@/lib/types"
 
@@ -43,19 +44,6 @@ async function launch(kind: SessionKind, minimizeApp: boolean) {
   } catch (error: unknown) {
     toast.error(errorMessage(error, "Could not start the session"))
   }
-}
-
-/** The hotkey that starts a tool, or nothing while it is off or not available. */
-function activeHotkey(settings: AppSettings, kind: SessionKind) {
-  if (!IS_WINDOWS || !settings.globalHotkeyListenersEnabled) {
-    return undefined
-  }
-  const [enabled, hotkey] = {
-    screenshot: [settings.captureHotkeyEnabled, settings.screenshotHotkey] as const,
-    liveDraw: [settings.liveDrawEnabled, settings.liveDrawHotkey] as const,
-    liveCursor: [settings.liveCursorEnabled, settings.liveCursorHotkey] as const,
-  }[kind]
-  return enabled ? hotkey.display : undefined
 }
 
 /** Starts a screenshot, Live Draw, or Live Cursor, with the app minimized first or left on screen. */

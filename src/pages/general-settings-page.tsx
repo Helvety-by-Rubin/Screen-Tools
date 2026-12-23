@@ -26,9 +26,10 @@ import type { AppSettings, ScreenshotBorderIntensity } from "@/lib/types"
 type Props = {
   settings: AppSettings
   onChange: (settings: AppSettings) => Promise<AppSettings>
+  onStartTour: () => void
 }
 
-export function GeneralSettingsPage({ settings, onChange }: Props) {
+export function GeneralSettingsPage({ settings, onChange, onStartTour }: Props) {
   async function patch(partial: Partial<AppSettings>) {
     await onChange({ ...settings, ...partial })
   }
@@ -124,6 +125,19 @@ export function GeneralSettingsPage({ settings, onChange }: Props) {
             <ToggleGroupItem value="balanced">Balanced</ToggleGroupItem>
             <ToggleGroupItem value="bold">Bold</ToggleGroupItem>
           </ToggleGroup>
+        </CardContent>
+      </Card>
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>Welcome tour</CardTitle>
+          <CardDescription>
+            Shows what each tool does, its hotkey, and how to leave it again.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button variant="outline" onClick={onStartTour}>
+            Start tour
+          </Button>
         </CardContent>
       </Card>
       <Card size="sm">

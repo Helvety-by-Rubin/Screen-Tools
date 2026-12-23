@@ -3,7 +3,9 @@ import { listen } from "@tauri-apps/api/event"
 import { toast } from "sonner"
 
 import { AppShell } from "@/components/app-shell"
+import { WelcomeTour } from "@/components/tour/welcome-tour"
 import { Toaster } from "@/components/ui/sonner"
+import { useDismissed } from "@/hooks/use-dismissed"
 import { getSettings, saveSettings } from "@/lib/api"
 import type { AppSettings, RouteId, SessionNotice } from "@/lib/types"
 import { AboutPage } from "@/pages/about-page"
@@ -16,6 +18,8 @@ import { ScreenshotSettingsPage } from "@/pages/screenshot-settings-page"
 export default function App() {
   const [route, setRoute] = useState<RouteId>("gallery")
   const [settings, setSettings] = useState<AppSettings | null>(null)
+  const [tourSeen, markTourSeen] = useDismissed("welcome-tour")
+  const [tourOpen, setTourOpen] = useState(!tourSeen)
 
   const refreshSettings = useCallback(async () => {
     setSettings(await getSettings())
@@ -67,7 +71,11 @@ export default function App() {
           />
         ) : null}
         {route === "settings-general" ? (
-          <GeneralSettingsPage settings={settings} onChange={persist} />
+          <GeneralSettingsPage
+            settings={settings}
+            onChange={persist}
+            onStartTour={() => setTourOpen(true)}
+          />
         ) : null}
         {route === "settings-screenshot" ? (
           <ScreenshotSettingsPage settings={settings} onChange={persist} />
@@ -80,6 +88,15 @@ export default function App() {
         ) : null}
         {route === "about" ? <AboutPage /> : null}
       </AppShell>
+      {tourOpen ? (
+        <WelcomeTour
+          settings={settings}
+          onClose={() => {
+            setTourOpen(false)
+            markTourSeen()
+          }}
+        />
+      ) : null}
       <Toaster />
     </>
   )

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react"
 
+import { cn } from "cn"
+
 import type { Point } from "@/lib/chrome"
 import {
   drawLiveCursor,
@@ -15,7 +17,7 @@ import type { AppSettings } from "@/lib/types"
 const BUTTONS: readonly (PreviewButton | undefined)[] = ["left", "middle", "right"]
 
 /** Shows the cursor with the current settings; it follows the pointer and reacts to the buttons and wheel. */
-export function LiveCursorPreview({ settings }: { settings: AppSettings }) {
+export function LiveCursorPreview({ settings, className }: { settings: AppSettings; className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const settingsRef = useRef(settings)
   const pointer = useRef<Point | null>(null)
@@ -78,7 +80,7 @@ export function LiveCursorPreview({ settings }: { settings: AppSettings }) {
       ref={canvasRef}
       role="img"
       aria-label="Live Cursor preview"
-      className="h-56 w-full cursor-none rounded-lg bg-background ring-1 ring-border"
+      className={cn("h-56 w-full cursor-none rounded-lg bg-background ring-1 ring-border", className)}
       onContextMenu={(event) => event.preventDefault()}
       onPointerMove={(event) => {
         pointer.current = pointFromEvent(event)
