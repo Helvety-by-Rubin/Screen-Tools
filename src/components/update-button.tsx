@@ -16,7 +16,6 @@ export function UpdateButton() {
         <SidebarMenuButton
           variant="outline"
           disabled={busy}
-          tooltip={label}
           onClick={() => void apply()}
         >
           {busy ? <Spinner /> : status.state === "ready" ? <RotateCwIcon /> : <DownloadIcon />}

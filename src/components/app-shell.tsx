@@ -25,7 +25,6 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
   SidebarProvider,
-  SidebarRail,
 } from "@/components/ui/sidebar"
 import { UpdateButton } from "@/components/update-button"
 import { IS_WINDOWS } from "@/lib/platform"
@@ -46,11 +45,11 @@ export function AppShell({
 }: AppShellProps) {
   return (
     <SidebarProvider>
-      <Sidebar collapsible="icon" className="border-r">
+      <Sidebar>
         <SidebarHeader className="px-3 py-4">
           <div className="flex items-center gap-2 px-1">
             <HelvetyMark className="size-7 shrink-0 rounded-sm" />
-            <div className="flex min-w-0 flex-col gap-0.5 group-data-[collapsible=icon]:hidden">
+            <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-sm font-medium">Helvety</span>
               <span className="text-xs text-muted-foreground">Screen Tools</span>
             </div>
@@ -147,7 +146,6 @@ export function AppShell({
         <SidebarFooter>
           <UpdateButton />
         </SidebarFooter>
-        <SidebarRail />
       </Sidebar>
       <SidebarInset className="min-w-0 bg-background">{children}</SidebarInset>
     </SidebarProvider>

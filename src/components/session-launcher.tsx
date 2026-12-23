@@ -66,17 +66,16 @@ export function SessionLauncher({ settings }: { settings: AppSettings }) {
     const hotkey = activeHotkey(settings, kind)
     return (
       <SidebarGroup key={kind}>
-        {/* The icon stays when the sidebar is collapsed, to tell the groups apart. */}
-        <SidebarGroupLabel className="gap-2 group-data-[collapsible=icon]:mt-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:opacity-100">
+        <SidebarGroupLabel className="gap-2">
           <ToolIcon />
-          <span className="truncate group-data-[collapsible=icon]:hidden" title={hotkey}>
+          <span className="truncate" title={hotkey}>
             {hotkey ? `${label} (${hotkey})` : label}
           </span>
         </SidebarGroupLabel>
         <SidebarGroupContent
           role="group"
           aria-label={label}
-          className="flex divide-x divide-sidebar-border overflow-hidden rounded-md bg-background ring-1 ring-sidebar-border group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:divide-x-0 group-data-[collapsible=icon]:divide-y"
+          className="flex divide-x divide-sidebar-border overflow-hidden rounded-md bg-background ring-1 ring-sidebar-border"
         >
           {kind === "liveCursor" && liveCursorOn ? (
             <LauncherButton
@@ -116,12 +115,11 @@ function LauncherButton({
   return (
     <SidebarMenuButton
       aria-label={description}
-      tooltip={description}
       className="justify-center rounded-none focus-visible:ring-inset"
       onClick={onClick}
     >
       <Icon />
-      <span className="group-data-[collapsible=icon]:hidden">{label}</span>
+      <span>{label}</span>
     </SidebarMenuButton>
   )
 }
