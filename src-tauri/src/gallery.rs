@@ -312,6 +312,10 @@ mod tests {
     fn recognizes_editor_exports() {
         assert!(is_editor_export("a-HelvetyScreenshot_edited"));
         assert!(is_editor_export("a-HelvetyScreenshot_crop_resized_2"));
+        assert!(is_editor_export("261223_204512_edited"));
+        assert!(is_editor_export("261223_204512_1_crop_2"));
+        assert!(!is_editor_export("261223_204512"));
+        assert!(!is_editor_export("261223_204512_1"));
         assert!(!is_editor_export("260310_1200_00_123-HelvetyScreenshot"));
         assert!(!is_editor_export("260310_1200_00_123-HelvetyScreenshot_1"));
     }

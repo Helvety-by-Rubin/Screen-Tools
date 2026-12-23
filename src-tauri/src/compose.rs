@@ -45,7 +45,7 @@ pub fn write_editor_export(source_path: &str, png: &[u8], suffix: &str) -> AppRe
     let stem = source
         .file_stem()
         .and_then(|stem| stem.to_str())
-        .unwrap_or("HelvetyScreenshot");
+        .unwrap_or("screenshot");
     crate::capture::save::write_named_png(&folder, &format!("{stem}{suffix}"), png)
 }
 
