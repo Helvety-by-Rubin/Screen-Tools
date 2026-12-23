@@ -218,6 +218,8 @@ pub struct AppSettings {
     pub live_cursor_hotkey: HotkeySettings,
     #[serde(default = "enabled")]
     pub live_cursor_enabled: bool,
+    #[serde(default = "enabled")]
+    pub live_cursor_escape_enabled: bool,
     #[serde(default)]
     pub live_cursor_style: LiveCursorStyle,
     #[serde(default = "primary_color")]
@@ -308,6 +310,7 @@ impl Default for AppSettings {
             live_draw_shape_modifiers: LiveDrawShapeModifiers::default(),
             live_cursor_hotkey: HotkeySettings::live_cursor_default(),
             live_cursor_enabled: true,
+            live_cursor_escape_enabled: true,
             live_cursor_style: LiveCursorStyle::Animated,
             live_cursor_color_hex: primary_color(),
             live_cursor_size: double_percent(),
@@ -566,6 +569,7 @@ mod tests {
             "liveDrawColorSaturation",
             "liveCursorHotkey",
             "liveCursorEnabled",
+            "liveCursorEscapeEnabled",
             "liveCursorStyle",
             "liveCursorColorHex",
             "liveCursorSize",

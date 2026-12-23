@@ -69,6 +69,7 @@ export type AppSettings = {
   liveDrawShapeModifiers: LiveDrawShapeModifiers
   liveCursorHotkey: HotkeySettings
   liveCursorEnabled: boolean
+  liveCursorEscapeEnabled: boolean
   liveCursorStyle: LiveCursorStyle
   liveCursorColorHex: string
   liveCursorSize: number

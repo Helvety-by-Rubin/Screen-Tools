@@ -34,9 +34,14 @@ type Props = {
 }
 
 const STYLE_LABELS: Record<LiveCursorStyle, string> = {
-  animated: "Animated colors",
-  solid: "One color",
-  system: "My Windows cursor",
+  animated: "New cursor, animated colors",
+  solid: "New cursor, one color",
+  system: "Normal cursor, effects only",
+}
+const STYLE_DESCRIPTIONS: Record<LiveCursorStyle, string> = {
+  animated: "Replaces your cursor with one in moving colors. You can change its size.",
+  solid: "Replaces your cursor with one in a color you choose. The effects use that color too. You can change its size.",
+  system: "Keeps your Windows cursor as it is and only adds the effects below.",
 }
 const STYLES = Object.keys(STYLE_LABELS) as LiveCursorStyle[]
 
@@ -50,7 +55,7 @@ export function LiveCursorSettingsPage({ settings, onChange }: Props) {
       <header className="flex flex-col gap-1">
         <h1 className="font-heading text-xl">Live Cursor</h1>
         <p className="text-sm text-muted-foreground">
-          Make your cursor easy to follow while you work or present. It stays on until you stop it with the hotkey, sidebar, or tray menu.
+          Make your cursor easy to follow while you work or present. It stays on while you use other apps, until you stop it.
         </p>
       </header>
       <Card size="sm">
@@ -85,9 +90,20 @@ export function LiveCursorSettingsPage({ settings, onChange }: Props) {
               value={settings.liveCursorHotkey}
               onChange={(liveCursorHotkey) => void patch({ liveCursorHotkey })}
             />
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor="escape">Stop with Esc</FieldLabel>
+                <FieldDescription>When off, you can still stop Live Cursor with the hotkey, sidebar, or tray menu.</FieldDescription>
+              </FieldContent>
+              <Switch
+                id="escape"
+                checked={settings.liveCursorEscapeEnabled}
+                onCheckedChange={(checked) => void patch({ liveCursorEscapeEnabled: checked })}
+              />
+            </Field>
             <Field>
-              <FieldLabel>Style</FieldLabel>
-              <FieldDescription>Apps that draw their own cursor, such as some games, keep it.</FieldDescription>
+              <FieldLabel>Look</FieldLabel>
+              <FieldDescription>{STYLE_DESCRIPTIONS[settings.liveCursorStyle]}</FieldDescription>
               <Select
                 items={STYLE_LABELS}
                 value={settings.liveCursorStyle}
@@ -97,7 +113,7 @@ export function LiveCursorSettingsPage({ settings, onChange }: Props) {
                   }
                 }}
               >
-                <SelectTrigger className="w-48">
+                <SelectTrigger className="w-64">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -110,6 +126,9 @@ export function LiveCursorSettingsPage({ settings, onChange }: Props) {
                   </SelectGroup>
                 </SelectContent>
               </Select>
+              {settings.liveCursorStyle !== "system" ? (
+                <FieldDescription>Apps that draw their own cursor, such as some games, keep it.</FieldDescription>
+              ) : null}
             </Field>
             {settings.liveCursorStyle === "solid" ? (
               <ColorPicker

@@ -204,6 +204,17 @@ fn handle_key(shared: Arc<HookShared>, message: u32, virtual_key: u32) -> KeyAct
                     && overlay.cancel()
                 {
                     eat = true;
+                } else if runtime.escape_stops_live_cursor
+                    // Leaves shortcuts such as Ctrl+Shift+Esc alone.
+                    && modifiers == 0
+                    && crate::live_cursor::is_running(&shared.app)
+                {
+                    eat = true;
+                    let app = shared.app.clone();
+                    // Restoring the cursors would hold up the keyboard.
+                    let _ = thread::Builder::new()
+                        .name("helvety-live-cursor-stop".into())
+                        .spawn(move || crate::live_cursor::stop(&app));
                 }
             } else {
                 for hotkey in &mut runtime.hotkeys {

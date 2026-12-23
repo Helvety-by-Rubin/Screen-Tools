@@ -107,6 +107,21 @@ pub fn show_state(app: &AppHandle, on: bool) {
     let _ = app.emit("live-cursor-changed", on);
 }
 
+/// Whether Live Cursor is on, without waiting while it starts, stops, or pauses.
+#[cfg(windows)]
+pub fn is_running(app: &AppHandle) -> bool {
+    app.try_state::<LiveCursor>()
+        .and_then(|state| state.worker.try_lock().map(|worker| worker.is_some()))
+        .unwrap_or(false)
+}
+
+/// Turns Live Cursor off. Does nothing when it is off already, unlike `toggle`.
+#[cfg(windows)]
+pub fn stop(app: &AppHandle) {
+    shut_down(app);
+    show_state(app, false);
+}
+
 /// Applies changed settings right away when Live Cursor is on.
 pub fn apply_settings(app: &AppHandle, settings: &AppSettings) {
     #[cfg(windows)]

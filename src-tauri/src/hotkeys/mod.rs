@@ -34,6 +34,7 @@ pub struct HotkeyService {
 
 struct HotkeyRuntime {
     hotkeys: Vec<SessionHotkey>,
+    escape_stops_live_cursor: bool,
     listening: bool,
     listen_buffer: Vec<u32>,
     listen_modifiers: u32,
@@ -49,6 +50,7 @@ impl HotkeyRuntime {
     fn from_settings(settings: &AppSettings) -> Self {
         let mut runtime = Self {
             hotkeys: Vec::new(),
+            escape_stops_live_cursor: false,
             listening: false,
             listen_buffer: Vec::new(),
             listen_modifiers: 0,
@@ -58,6 +60,7 @@ impl HotkeyRuntime {
     }
 
     fn reload(&mut self, settings: &AppSettings) {
+        self.escape_stops_live_cursor = settings.live_cursor_escape_enabled;
         self.hotkeys = [
             (
                 HotkeySessionKind::Screenshot,
