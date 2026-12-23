@@ -1,5 +1,5 @@
-import { memo, useEffect, useRef, useState, type MouseEvent } from "react"
-import { ExpandIcon, ImageOffIcon, PencilIcon, Trash2Icon } from "lucide-react"
+import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react"
+import { ExpandIcon, ImageOffIcon, PencilIcon, TextCursorInputIcon, Trash2Icon } from "lucide-react"
 import { cn } from "cn"
 
 import { Badge } from "@/components/ui/badge"
@@ -94,11 +94,68 @@ function Thumbnail({ item, visible }: { item: GalleryItem; visible: boolean }) {
   )
 }
 
+const HOLD_MS = 1500
+/** How far the pointer may drift, in pixels, before it no longer counts as holding still. */
+const HOLD_TOLERANCE = 8
+
+/** Swallows the click that follows releasing a hold, so it neither edits nor closes the dialog. */
+function ignoreNextClick() {
+  const swallow = (event: Event) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  const release = () => {
+    window.removeEventListener("pointerup", release, true)
+    window.removeEventListener("pointercancel", release, true)
+    // The click, if there is one, comes right after the release.
+    setTimeout(() => window.removeEventListener("click", swallow, true))
+  }
+  window.addEventListener("click", swallow, true)
+  window.addEventListener("pointerup", release, true)
+  window.addEventListener("pointercancel", release, true)
+}
+
+/** Press and hold with a mouse or pen. Holding a finger opens the context menu instead. */
+function useHold(onHold: () => void, enabled: boolean) {
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null)
+
+  function cancel() {
+    if (press.current) window.clearTimeout(press.current.timer)
+    press.current = null
+  }
+  useEffect(() => cancel, [])
+
+  return {
+    onPointerDown: (event: PointerEvent) => {
+      cancel()
+      const modified = event.ctrlKey || event.metaKey || event.shiftKey
+      if (!enabled || modified || event.button !== 0 || event.pointerType === "touch") return
+      const timer = window.setTimeout(() => {
+        press.current = null
+        ignoreNextClick()
+        onHold()
+      }, HOLD_MS)
+      press.current = { timer, x: event.clientX, y: event.clientY }
+    },
+    onPointerMove: (event: PointerEvent) => {
+      const start = press.current
+      if (!start) return
+      const distance = Math.hypot(event.clientX - start.x, event.clientY - start.y)
+      if (distance > HOLD_TOLERANCE) cancel()
+    },
+    onPointerUp: cancel,
+    onPointerLeave: cancel,
+    onPointerCancel: cancel,
+    onContextMenu: cancel,
+  }
+}
+
 export type CardActions = {
   onActivate: (path: string, event: MouseEvent) => void
   onToggle: (path: string, range: boolean) => void
   onPreview: (path: string) => void
   onEdit: (path: string) => void
+  onRename: (path: string) => void
   onDelete: (path: string) => void
   onFocusItem: (path: string) => void
 }
@@ -122,6 +179,7 @@ export const GalleryCard = memo(function GalleryCard({
   actions,
 }: GalleryCardProps) {
   const { ref, inView } = useInView<HTMLDivElement>()
+  const hold = useHold(() => actions.onRename(item.path), !selecting)
   const list = view === "list"
   const details = [dimensions(item), formatBytes(item.sizeBytes)].filter(Boolean).join(" · ")
   const reveal = "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
@@ -143,6 +201,7 @@ export const GalleryCard = memo(function GalleryCard({
         tabIndex={tabStop ? 0 : -1}
         aria-label={`${item.fileName}, ${item.modifiedDisplay}${selected ? ", selected" : ""}`}
         title={item.fileName}
+        {...hold}
         onClick={(event) => actions.onActivate(item.path, event)}
         onFocus={() => actions.onFocusItem(item.path)}
         className={cn(
@@ -178,15 +237,15 @@ export const GalleryCard = memo(function GalleryCard({
             </span>
           </>
         ) : (
-          <span className="flex w-full items-start justify-between gap-2 p-3">
-            <span className="min-w-0">
-              <span className="block truncate text-sm">{item.modifiedDisplay}</span>
-              <span className="block truncate text-xs text-muted-foreground">
-                {item.relativeAge}
-                {details ? ` · ${details}` : ""}
-              </span>
+          <span className="block w-full p-3">
+            <span className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-sm">{item.fileName}</span>
+              {item.edited ? <Badge variant="secondary">Edited</Badge> : null}
             </span>
-            {item.edited ? <Badge variant="secondary">Edited</Badge> : null}
+            <span className="block truncate text-xs text-muted-foreground tabular-nums">
+              {item.modifiedDisplay} · {item.relativeAge}
+            </span>
+            <span className="block truncate text-xs text-muted-foreground tabular-nums">{details}</span>
           </span>
         )}
       </button>
@@ -234,6 +293,16 @@ export const GalleryCard = memo(function GalleryCard({
             onClick={() => actions.onEdit(item.path)}
           >
             <PencilIcon />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            tabIndex={-1}
+            aria-label={`Rename ${item.fileName}`}
+            title="Rename (F2)"
+            onClick={() => actions.onRename(item.path)}
+          >
+            <TextCursorInputIcon />
           </Button>
           <Button
             variant="ghost"

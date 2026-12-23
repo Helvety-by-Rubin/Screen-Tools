@@ -69,7 +69,7 @@ export function GalleryToolbar({
         )}
       >
         <InfoIcon className="size-3.5 shrink-0" />
-        Click an image to open the editor
+        Click an image to edit, hold to rename
       </p>
       <ToggleGroup
         variant="outline"

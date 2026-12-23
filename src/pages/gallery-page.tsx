@@ -260,6 +260,10 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
     void attempt(() => openEditor(path), "Could not open the editor")
   }
 
+  function rename(path: string) {
+    setRenaming(items.find((item) => item.path === path) ?? null)
+  }
+
   function copyImage(path: string) {
     void attempt(() => copyImageFile(path), "Could not copy the image", "Copied to clipboard")
   }
@@ -382,9 +386,9 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
     } else if (key === "Delete" && !event.repeat && targets.length > 0) {
       handled()
       requestDelete(targets)
-    } else if (key === "F2" && targets.length === 1) {
+    } else if (key === "F2" && targets.length === 1 && targets[0]) {
       handled()
-      setRenaming(items.find((item) => item.path === targets[0]) ?? null)
+      rename(targets[0])
     } else if (key === " " && focused) {
       handled()
       if (event.repeat) return
@@ -404,9 +408,9 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
 
   // The latest handlers, behind identities that never change: cards stay memoized and the
   // window listener is only added once.
-  const latest = useRef({ activate, toggle, edit, requestDelete, onKeyDown })
+  const latest = useRef({ activate, toggle, edit, rename, requestDelete, onKeyDown })
   useEffect(() => {
-    latest.current = { activate, toggle, edit, requestDelete, onKeyDown }
+    latest.current = { activate, toggle, edit, rename, requestDelete, onKeyDown }
   })
   const actions = useMemo<CardActions>(
     () => ({
@@ -414,6 +418,7 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
       onToggle: (path, range) => latest.current.toggle(path, range),
       onPreview: setPreviewPath,
       onEdit: (path) => latest.current.edit(path),
+      onRename: (path) => latest.current.rename(path),
       onDelete: (path) => latest.current.requestDelete([path]),
       onFocusItem: setFocusedPath,
     }),
@@ -587,8 +592,8 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
                 )
               })}
               <p className={cn("text-xs text-muted-foreground", selecting && "invisible")}>
-                Click to edit, {MOD_KEY}click or Shift+click to select, Space to preview, Del to
-                delete.
+                Click to edit, hold or F2 to rename, {MOD_KEY}click or Shift+click to select, Space to
+                preview, Del to delete.
               </p>
             </ContextMenuTrigger>
             <ContextMenuContent className="min-w-56">
