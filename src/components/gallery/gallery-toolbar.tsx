@@ -1,4 +1,5 @@
-import { Grid2x2Icon, Grid3x3Icon, ListIcon } from "lucide-react"
+import { Grid2x2Icon, Grid3x3Icon, InfoIcon, ListIcon } from "lucide-react"
+import { cn } from "cn"
 
 import {
   Select,
@@ -29,6 +30,8 @@ type GalleryToolbarProps = {
   onFiltersChange: (patch: Partial<GalleryFilters>) => void
   prefs: GalleryPrefs
   onPrefsChange: (patch: Partial<GalleryPrefs>) => void
+  /** Whether a click on a capture opens the editor right now. */
+  showEditHint: boolean
 }
 
 export function GalleryToolbar({
@@ -36,6 +39,7 @@ export function GalleryToolbar({
   onFiltersChange,
   prefs,
   onPrefsChange,
+  showEditHint,
 }: GalleryToolbarProps) {
   return (
     <div role="group" aria-label="Filter, sort, and view" className="flex flex-wrap items-center gap-2">
@@ -57,6 +61,16 @@ export function GalleryToolbar({
         value={prefs.sort}
         onChange={(sort) => onPrefsChange({ sort })}
       />
+      {/* Keeps its space while hidden, so nothing jumps. */}
+      <p
+        className={cn(
+          "flex h-8 items-center gap-1.5 rounded-lg bg-muted px-2.5 text-xs text-muted-foreground",
+          !showEditHint && "invisible",
+        )}
+      >
+        <InfoIcon className="size-3.5 shrink-0" />
+        Click an image to open the editor
+      </p>
       <ToggleGroup
         variant="outline"
         spacing={0}

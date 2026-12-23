@@ -404,15 +404,16 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
 
   // The latest handlers, behind identities that never change: cards stay memoized and the
   // window listener is only added once.
-  const latest = useRef({ activate, toggle, requestDelete, onKeyDown })
+  const latest = useRef({ activate, toggle, edit, requestDelete, onKeyDown })
   useEffect(() => {
-    latest.current = { activate, toggle, requestDelete, onKeyDown }
+    latest.current = { activate, toggle, edit, requestDelete, onKeyDown }
   })
   const actions = useMemo<CardActions>(
     () => ({
       onActivate: (path, event) => latest.current.activate(path, event),
       onToggle: (path, range) => latest.current.toggle(path, range),
       onPreview: setPreviewPath,
+      onEdit: (path) => latest.current.edit(path),
       onDelete: (path) => latest.current.requestDelete([path]),
       onFocusItem: setFocusedPath,
     }),
@@ -475,13 +476,14 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
           onFiltersChange={(patch) => setFilters((current) => ({ ...current, ...patch }))}
           prefs={prefs}
           onPrefsChange={changePrefs}
+          showEditHint={visible.length > 0 && !selecting}
         />
       </header>
       {!listenersEnabled ? (
         <Alert>
           <AlertTitle>Global hotkeys are off</AlertTitle>
           <AlertDescription>
-            The screenshot and Live Draw hotkeys do nothing until you turn them on again.{" "}
+            The screenshot, Live Draw, and Live Cursor hotkeys do nothing until you turn them on again.{" "}
             <Button variant="link" onClick={onOpenSettings}>
               Open Settings
             </Button>

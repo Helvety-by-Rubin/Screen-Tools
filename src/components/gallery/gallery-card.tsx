@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type MouseEvent } from "react"
-import { ExpandIcon, ImageOffIcon, Trash2Icon } from "lucide-react"
+import { ExpandIcon, ImageOffIcon, PencilIcon, Trash2Icon } from "lucide-react"
 import { cn } from "cn"
 
 import { Badge } from "@/components/ui/badge"
@@ -98,6 +98,7 @@ export type CardActions = {
   onActivate: (path: string, event: MouseEvent) => void
   onToggle: (path: string, range: boolean) => void
   onPreview: (path: string) => void
+  onEdit: (path: string) => void
   onDelete: (path: string) => void
   onFocusItem: (path: string) => void
 }
@@ -223,6 +224,16 @@ export const GalleryCard = memo(function GalleryCard({
             onClick={() => actions.onPreview(item.path)}
           >
             <ExpandIcon />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            tabIndex={-1}
+            aria-label={`Open ${item.fileName} in the editor`}
+            title="Open in editor"
+            onClick={() => actions.onEdit(item.path)}
+          >
+            <PencilIcon />
           </Button>
           <Button
             variant="ghost"
