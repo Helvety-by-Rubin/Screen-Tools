@@ -5,6 +5,7 @@ import {
   MousePointerClickIcon,
   PenLineIcon,
   SettingsIcon,
+  VideoIcon,
 } from "lucide-react"
 
 import { HelvetyMark } from "@/components/helvety-mark"
@@ -105,6 +106,17 @@ export function AppShell({
                         Screenshot
                       </SidebarMenuSubButton>
                     </SidebarMenuSubItem>
+                    {IS_WINDOWS ? (
+                      <SidebarMenuSubItem>
+                        <SidebarMenuSubButton
+                          isActive={route === "settings-screenvideo"}
+                          onClick={() => onRouteChange("settings-screenvideo")}
+                        >
+                          <VideoIcon />
+                          Screen Video
+                        </SidebarMenuSubButton>
+                      </SidebarMenuSubItem>
+                    ) : null}
                     <SidebarMenuSubItem>
                       <SidebarMenuSubButton
                         isActive={route === "settings-livedraw"}

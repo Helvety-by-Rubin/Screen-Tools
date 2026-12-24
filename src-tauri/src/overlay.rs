@@ -1,9 +1,10 @@
 use parking_lot::Mutex;
 use serde::Serialize;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::capture::MonitorOverlay;
 use crate::error::AppResult;
+use crate::geometry::Rect;
 use crate::hotkeys::HotkeySessionKind;
 use crate::settings::ScreenshotBorderIntensity;
 use crate::window_state::{self, WindowKind};
@@ -72,6 +73,20 @@ pub struct OverlayInitPayload {
     pub monitor: MonitorOverlay,
     pub show_instructions: bool,
     pub intensity: ScreenshotBorderIntensity,
+    /// Whether the area is for a screenshot or a video.
+    pub kind: HotkeySessionKind,
+}
+
+/// The countdown and the frame around the area of a recording.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingOverlayInit {
+    /// Relative to the monitor.
+    pub area: Rect,
+    pub monitor: Rect,
+    pub intensity: ScreenshotBorderIntensity,
+    pub computer_audio: bool,
+    pub microphone: bool,
 }
 
 /// Fits an overlay to monitor bounds, which are physical pixels on Windows and logical units
@@ -172,6 +187,51 @@ pub fn show_live_draw_overlay(
 
 pub fn close_live_draw(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("livedraw") {
+        let _ = window.destroy();
+    }
+}
+
+const RECORDING_OVERLAY: &str = "recording";
+
+/// Marks the area on its monitor. The window is not part of recordings and lets clicks through.
+pub fn show_recording_overlay(app: &AppHandle, monitor: &Rect) -> AppResult<()> {
+    let window = WebviewWindowBuilder::new(
+        app,
+        RECORDING_OVERLAY,
+        WebviewUrl::App("recording.html".into()),
+    )
+    .title("Screen Video")
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .transparent(true)
+    .content_protected(true)
+    .resizable(false)
+    .focused(false)
+    .focusable(false)
+    .visible(false)
+    .shadow(false)
+    .build()?;
+    place_overlay(
+        &window,
+        f64::from(monitor.x),
+        f64::from(monitor.y),
+        f64::from(monitor.width),
+        // One row less, so Windows does not treat it as a full-screen app.
+        f64::from(monitor.height - 1),
+    )?;
+    window.set_ignore_cursor_events(true)?;
+    window.show()?;
+    Ok(())
+}
+
+/// Shows the seconds left before the recording starts, or with 0 that it is running.
+pub fn show_recording_phase(app: &AppHandle, seconds_left: u32) {
+    let _ = app.emit_to(RECORDING_OVERLAY, "recording-phase", seconds_left);
+}
+
+pub fn close_recording_overlay(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(RECORDING_OVERLAY) {
         let _ = window.destroy();
     }
 }

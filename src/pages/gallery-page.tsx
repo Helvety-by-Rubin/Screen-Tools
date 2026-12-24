@@ -71,6 +71,7 @@ import {
   formatBytes,
   groupItems,
   hasFilters,
+  isVideo,
   loadPrefs,
   savePrefs,
   sortItems,
@@ -256,7 +257,16 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
     setSelection(next)
   }
 
+  function isVideoPath(path: string) {
+    return items.some((item) => item.path === path && isVideo(item))
+  }
+
+  /** Opens the editor, or plays a video, which cannot be edited. */
   function edit(path: string) {
+    if (isVideoPath(path)) {
+      setPreviewPath(path)
+      return
+    }
     void attempt(() => openEditor(path), "Could not open the editor")
   }
 
@@ -264,7 +274,12 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
     setRenaming(items.find((item) => item.path === path) ?? null)
   }
 
-  function copyImage(path: string) {
+  /** Copies the picture, or the file of a video. */
+  function copyOne(path: string) {
+    if (isVideoPath(path)) {
+      copyFiles([path])
+      return
+    }
     void attempt(() => copyImageFile(path), "Could not copy the image", "Copied to clipboard")
   }
 
@@ -277,7 +292,7 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
   }
 
   function copy(paths: string[]) {
-    if (paths.length === 1 && paths[0]) copyImage(paths[0])
+    if (paths.length === 1 && paths[0]) copyOne(paths[0])
     else copyFiles(paths)
   }
 
@@ -488,7 +503,7 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
         <Alert>
           <AlertTitle>Global hotkeys are off</AlertTitle>
           <AlertDescription>
-            The screenshot, Live Draw, and Live Cursor hotkeys do nothing until you turn them on again.{" "}
+            The screenshot, Screen Video, Live Draw, and Live Cursor hotkeys do nothing until you turn them on again.{" "}
             <Button variant="link" onClick={onOpenSettings}>
               Open Settings
             </Button>
@@ -619,20 +634,24 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
                   <ContextMenuGroup>
                     {menuItem ? (
                       <>
-                        <ContextMenuItem onClick={() => edit(menuItem.path)}>
-                          <PencilIcon />
-                          Open in editor
-                        </ContextMenuItem>
+                        {isVideo(menuItem) ? null : (
+                          <ContextMenuItem onClick={() => edit(menuItem.path)}>
+                            <PencilIcon />
+                            Open in editor
+                          </ContextMenuItem>
+                        )}
                         <ContextMenuItem onClick={() => setPreviewPath(menuItem.path)}>
                           <ExpandIcon />
                           Preview
                           <ContextMenuShortcut>Space</ContextMenuShortcut>
                         </ContextMenuItem>
-                        <ContextMenuItem onClick={() => copyImage(menuItem.path)}>
-                          <CopyIcon />
-                          Copy image
-                          <ContextMenuShortcut>{MOD_KEY}C</ContextMenuShortcut>
-                        </ContextMenuItem>
+                        {isVideo(menuItem) ? null : (
+                          <ContextMenuItem onClick={() => copyOne(menuItem.path)}>
+                            <CopyIcon />
+                            Copy image
+                            <ContextMenuShortcut>{MOD_KEY}C</ContextMenuShortcut>
+                          </ContextMenuItem>
+                        )}
                       </>
                     ) : null}
                     <ContextMenuItem onClick={() => copyFiles(menuPaths)}>
@@ -674,7 +693,7 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
           setPreviewPath(null)
           edit(path)
         }}
-        onCopy={copyImage}
+        onCopy={copyOne}
         onReveal={(path) => reveal([path])}
         onDelete={(path) => requestDelete([path])}
       />

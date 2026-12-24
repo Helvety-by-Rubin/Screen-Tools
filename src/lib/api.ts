@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core"
+import { convertFileSrc, invoke } from "@tauri-apps/api/core"
 
 import type {
   AppSettings,
@@ -6,7 +6,9 @@ import type {
   DeleteOutcome,
   GalleryItem,
   LiveDrawBrush,
+  RecordingInit,
   SessionKind,
+  SoundDevices,
   UpdateStatus,
 } from "@/lib/types"
 
@@ -78,13 +80,26 @@ export function cancelHotkeyListen() {
   return invoke<void>("cancel_hotkey_listen")
 }
 
-/** Live Cursor is turned off instead when it is already on. */
+/** Live Cursor and a recording are stopped instead when they are already on. */
 export function startSession(kind: SessionKind, minimizeApp: boolean) {
   return invoke<void>("start_session", { kind, minimizeApp })
 }
 
 export function isLiveCursorOn() {
   return invoke<boolean>("is_live_cursor_on")
+}
+
+export function isScreenVideoOn() {
+  return invoke<boolean>("is_screen_video_on")
+}
+
+/** The devices a video can record sound from. */
+export function listSoundDevices() {
+  return invoke<SoundDevices>("list_sound_devices")
+}
+
+export function recordingBootstrap() {
+  return invoke<RecordingInit>("recording_bootstrap")
 }
 
 /** Tauri commands reject with a plain string, not an `Error`. */
@@ -136,6 +151,12 @@ export function loadEditorImage(path: string) {
   return invoke<ComposeResult>("load_editor_image", { path })
 }
 
+/** The address a video element can play the file from. */
+export async function videoSource(path: string) {
+  await invoke<void>("allow_video_playback", { path })
+  return convertFileSrc(path)
+}
+
 export function saveEditorExport(
   path: string,
   dataUrl: string,
@@ -158,6 +179,11 @@ export function appVersion() {
 
 export function isPortableInstall() {
   return invoke<boolean>("is_portable_install")
+}
+
+/** The Microsoft Store updates this copy, so the app does not check for updates itself. */
+export function isStoreInstall() {
+  return invoke<boolean>("is_store_install")
 }
 
 export function getUpdateStatus() {

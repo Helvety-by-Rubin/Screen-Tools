@@ -7,6 +7,7 @@ use crate::hotkeys::{HotkeySessionKind, emit_session};
 use crate::settings::SettingsStore;
 
 struct LiveCursorItem(MenuItem<tauri::Wry>);
+struct ScreenVideoItem(MenuItem<tauri::Wry>);
 
 fn live_cursor_label(on: bool) -> &'static str {
     if on {
@@ -24,10 +25,33 @@ pub fn show_live_cursor_state(app: &AppHandle, on: bool) {
     }
 }
 
+fn screen_video_label(on: bool) -> &'static str {
+    if on {
+        "Stop recording"
+    } else {
+        "Record Screen Video"
+    }
+}
+
+pub fn show_screen_video_state(app: &AppHandle, on: bool) {
+    if let Some(item) = app.try_state::<ScreenVideoItem>()
+        && let Err(error) = item.0.set_text(screen_video_label(on))
+    {
+        log::warn!("Could not update the tray menu: {error}");
+    }
+}
+
 pub fn setup(app: &AppHandle) -> AppResult<()> {
     let settings = app.state::<SettingsStore>().get();
     let open = MenuItem::with_id(app, "open", "Open Screen Tools", true, None::<&str>)?;
     let screenshot = MenuItem::with_id(app, "screenshot", "Take screenshot", true, None::<&str>)?;
+    let screen_video = MenuItem::with_id(
+        app,
+        "screen-video",
+        screen_video_label(false),
+        true,
+        None::<&str>,
+    )?;
     let live_draw = MenuItem::with_id(app, "live-draw", "Start Live Draw", true, None::<&str>)?;
     let live_cursor = MenuItem::with_id(
         app,
@@ -51,6 +75,8 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
         &[
             &open,
             &screenshot,
+            #[cfg(windows)]
+            &screen_video,
             &live_draw,
             #[cfg(windows)]
             &live_cursor,
@@ -61,6 +87,7 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
     )?;
 
     app.manage(LiveCursorItem(live_cursor));
+    app.manage(ScreenVideoItem(screen_video));
 
     let icon = app
         .default_window_icon()
@@ -75,6 +102,7 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main(app),
             "screenshot" => start_session(app, HotkeySessionKind::Screenshot),
+            "screen-video" => start_session(app, HotkeySessionKind::ScreenVideo),
             "live-draw" => start_session(app, HotkeySessionKind::LiveDraw),
             "live-cursor" => start_session(app, HotkeySessionKind::LiveCursor),
             "listeners" => toggle_listeners(app),
@@ -119,7 +147,6 @@ fn toggle_listeners(app: &AppHandle) {
             if let Some(hotkeys) = app.try_state::<crate::hotkeys::HotkeyService>() {
                 hotkeys.reload(&settings);
             }
-            crate::autostart::sync(app, &settings);
             let _ = tauri::Emitter::emit(app, "settings-changed", settings);
         }
         Err(error) => log::error!("Failed to toggle listeners: {error}"),

@@ -15,6 +15,7 @@ import { useDismissed } from "@/hooks/use-dismissed"
 import {
   DATE_LABELS,
   KIND_LABELS,
+  KINDS,
   SORT_LABELS,
   type GalleryFilters,
   type GalleryPrefs,
@@ -56,6 +57,7 @@ export function GalleryToolbar({
       <Picker
         label="Type"
         labels={KIND_LABELS}
+        options={KINDS}
         value={filters.kind}
         onChange={(kind) => onFiltersChange({ kind })}
       />
@@ -111,11 +113,14 @@ export function GalleryToolbar({
 function Picker<T extends string>({
   label,
   labels,
+  options = Object.keys(labels) as T[],
   value,
   onChange,
 }: {
   label: string
   labels: Record<T, string>
+  /** All of the labels if not set. */
+  options?: readonly T[]
   value: T
   onChange: (value: T) => void
 }) {
@@ -132,7 +137,7 @@ function Picker<T extends string>({
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
         <SelectGroup>
-          {(Object.keys(labels) as T[]).map((key) => (
+          {options.map((key) => (
             <SelectItem key={key} value={key}>
               {labels[key]}
             </SelectItem>

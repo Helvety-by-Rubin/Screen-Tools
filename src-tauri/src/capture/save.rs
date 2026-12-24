@@ -6,19 +6,32 @@ use crate::error::AppResult;
 
 /// Saves a new capture named after the current time, such as `261223_204512.png`.
 pub fn write_png_unique(folder: &Path, png: &[u8]) -> AppResult<PathBuf> {
-    let stem = Local::now().format("%y%m%d_%H%M%S").to_string();
-    write_named_png(folder, &stem, png)
+    write_named_png(folder, &time_stem(), png)
+}
+
+/// A free path for a new capture, named after the current time.
+pub fn new_capture_path(folder: &Path, extension: &str) -> PathBuf {
+    free_path(folder, &time_stem(), extension)
+}
+
+fn time_stem() -> String {
+    Local::now().format("%y%m%d_%H%M%S").to_string()
+}
+
+fn free_path(folder: &Path, stem: &str, extension: &str) -> PathBuf {
+    let mut path = folder.join(format!("{stem}.{extension}"));
+    let mut suffix = 1;
+    while path.exists() {
+        path = folder.join(format!("{stem}_{suffix}.{extension}"));
+        suffix += 1;
+    }
+    path
 }
 
 /// Adds a `_1` style counter when the name is already taken.
 pub fn write_named_png(folder: &Path, stem: &str, png: &[u8]) -> AppResult<PathBuf> {
     crate::portable::ensure_dir(folder)?;
-    let mut path = folder.join(format!("{stem}.png"));
-    let mut suffix = 1;
-    while path.exists() {
-        path = folder.join(format!("{stem}_{suffix}.png"));
-        suffix += 1;
-    }
+    let path = free_path(folder, stem, "png");
     replace_png(&path, png)?;
     Ok(path)
 }

@@ -72,6 +72,10 @@ impl HotkeySettings {
         Self::shift_three_times('S')
     }
 
+    pub fn screen_video_default() -> Self {
+        Self::shift_three_times('V')
+    }
+
     pub fn live_draw_default() -> Self {
         Self::shift_three_times('D')
     }
@@ -235,6 +239,23 @@ pub struct AppSettings {
     pub live_cursor_scroll_enabled: bool,
     #[serde(default)]
     pub live_cursor_tail_enabled: bool,
+    /// Missing in settings files from before Screen Video, like the field below.
+    #[serde(default = "HotkeySettings::screen_video_default")]
+    pub screen_video_hotkey: HotkeySettings,
+    #[serde(default = "enabled")]
+    pub screen_video_enabled: bool,
+    /// Records what the computer plays. Missing in settings files from before videos had sound,
+    /// like the fields below.
+    #[serde(default = "enabled")]
+    pub screen_video_computer_audio: bool,
+    /// The default output device if not set.
+    #[serde(default)]
+    pub screen_video_computer_audio_device: Option<String>,
+    /// Off until the user turns it on, so that nobody is recorded by surprise.
+    #[serde(default)]
+    pub screen_video_microphone: bool,
+    #[serde(default)]
+    pub screen_video_microphone_device: Option<String>,
     pub editor: EditorUiSettings,
 }
 
@@ -318,6 +339,12 @@ impl Default for AppSettings {
             live_cursor_pulses_enabled: true,
             live_cursor_scroll_enabled: true,
             live_cursor_tail_enabled: false,
+            screen_video_hotkey: HotkeySettings::screen_video_default(),
+            screen_video_enabled: true,
+            screen_video_computer_audio: true,
+            screen_video_computer_audio_device: None,
+            screen_video_microphone: false,
+            screen_video_microphone_device: None,
             editor: EditorUiSettings::default(),
         }
     }
@@ -499,6 +526,21 @@ fn migrate_settings(settings: &mut AppSettings) -> bool {
         settings.live_cursor_hotkey = free;
         changed = true;
     }
+    // The same for Screen Video, which came later.
+    let taken = |hotkey: &HotkeySettings| {
+        hotkey.same_keys(&settings.screenshot_hotkey)
+            || hotkey.same_keys(&settings.live_draw_hotkey)
+            || hotkey.same_keys(&settings.live_cursor_hotkey)
+    };
+    if taken(&settings.screen_video_hotkey)
+        && let Some(free) = ['V', 'R', 'B', 'N']
+            .map(HotkeySettings::shift_three_times)
+            .into_iter()
+            .find(|hotkey| !taken(hotkey))
+    {
+        settings.screen_video_hotkey = free;
+        changed = true;
+    }
     changed
 }
 
@@ -506,10 +548,12 @@ fn validate_settings(settings: &AppSettings) -> AppResult<()> {
     validate_hotkey(&settings.screenshot_hotkey, "Screenshot")?;
     validate_hotkey(&settings.live_draw_hotkey, "Live Draw")?;
     validate_hotkey(&settings.live_cursor_hotkey, "Live Cursor")?;
+    validate_hotkey(&settings.screen_video_hotkey, "Screen Video")?;
     let hotkeys = [
         (&settings.screenshot_hotkey, "Screenshot"),
         (&settings.live_draw_hotkey, "Live Draw"),
         (&settings.live_cursor_hotkey, "Live Cursor"),
+        (&settings.screen_video_hotkey, "Screen Video"),
     ];
     for (index, (hotkey, label)) in hotkeys.iter().enumerate() {
         for (other, other_label) in &hotkeys[index + 1..] {
@@ -577,6 +621,12 @@ mod tests {
             "liveCursorPulsesEnabled",
             "liveCursorScrollEnabled",
             "liveCursorTailEnabled",
+            "screenVideoHotkey",
+            "screenVideoEnabled",
+            "screenVideoComputerAudio",
+            "screenVideoComputerAudioDevice",
+            "screenVideoMicrophone",
+            "screenVideoMicrophoneDevice",
         ] {
             assert!(object.remove(added_later).is_some(), "{added_later}");
         }
@@ -594,6 +644,19 @@ mod tests {
         assert!(validate_settings(&settings).is_err());
         assert!(migrate_settings(&mut settings));
         assert_eq!(settings.live_cursor_hotkey.display, "Shift+G+G+G");
+        validate_settings(&settings).expect("no conflict left");
+        assert!(!migrate_settings(&mut settings));
+    }
+
+    #[test]
+    fn new_screen_video_hotkey_avoids_keys_in_use() {
+        let mut settings = AppSettings {
+            screenshot_hotkey: HotkeySettings::screen_video_default(),
+            live_cursor_hotkey: HotkeySettings::shift_three_times('R'),
+            ..Default::default()
+        };
+        assert!(migrate_settings(&mut settings));
+        assert_eq!(settings.screen_video_hotkey.display, "Shift+B+B+B");
         validate_settings(&settings).expect("no conflict left");
         assert!(!migrate_settings(&mut settings));
     }

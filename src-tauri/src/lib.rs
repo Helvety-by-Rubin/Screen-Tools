@@ -15,8 +15,10 @@ mod notice;
 mod overlay;
 mod paths;
 mod portable;
+mod screen_video;
 mod settings;
 mod snap;
+mod store;
 mod tray;
 mod updater;
 mod window_state;
@@ -68,18 +70,23 @@ pub fn run() {
             commands::cancel_hotkey_listen,
             commands::start_session,
             commands::is_live_cursor_on,
+            commands::is_screen_video_on,
+            commands::list_sound_devices,
             commands::overlay_poll_cancel,
             commands::overlay_bootstrap,
             commands::overlay_pixels,
             commands::overlay_frame,
             commands::livedraw_bootstrap,
+            commands::recording_bootstrap,
             commands::commit_selection,
             commands::save_live_draw_brush,
             commands::end_live_draw,
             commands::load_editor_image,
+            commands::allow_video_playback,
             commands::save_editor_export,
             commands::app_version,
             commands::is_portable_install,
+            commands::is_store_install,
             commands::get_update_status,
             commands::check_for_updates,
             commands::install_update,
@@ -89,7 +96,6 @@ pub fn run() {
             let paths = AppPaths::resolve(&handle)?;
             logging::init(paths.log_file());
             let store = SettingsStore::load(&paths)?;
-            let settings = store.get();
             let just_updated = updater::take_show_marker(&paths);
             let window_state = window_state::WindowStateStore::load(paths.window_state_file());
             app.manage(store);
@@ -98,6 +104,7 @@ pub fn run() {
             app.manage(CaptureState::new());
             app.manage(livedraw::LiveDrawState::new());
             app.manage(live_cursor::LiveCursor::new());
+            app.manage(screen_video::ScreenVideo::default());
             app.manage(updater::UpdateState::new());
             app.manage(Mutex::new(paths));
             live_cursor::recover(app.handle());
@@ -129,7 +136,7 @@ pub fn run() {
             }
 
             tray::setup(app.handle())?;
-            autostart::sync(app.handle(), &settings);
+            autostart::sync_at_launch(app.handle());
             let hotkeys = HotkeyService::start(app.handle())?;
             app.manage(hotkeys);
             updater::start_background_checks(app.handle());
@@ -139,6 +146,7 @@ pub fn run() {
         .expect("error while running Screen Tools")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                screen_video::shut_down(app);
                 live_cursor::shut_down(app);
             }
         });

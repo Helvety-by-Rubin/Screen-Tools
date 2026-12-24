@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react"
 import { dimOutside, drawAnimatedPath, drawSnapRect, type Point } from "@/lib/chrome"
 import type { Rect, ScreenshotBorderIntensity } from "@/lib/types"
 
-type SceneKind = "screenshot" | "liveDraw"
+type SceneKind = "screenshot" | "screenVideo" | "liveDraw"
 
 /** The scenes are drawn at this size and scaled to fit. */
 const WIDTH = 480
@@ -65,7 +65,7 @@ export function TourScene({
         )
         const elapsed = still ? STILL_MS : now - startedAt
         paintDesktop(ctx)
-        const paint = kind === "screenshot" ? paintScreenshot : paintLiveDraw
+        const paint = PAINTERS[kind]
         paint(ctx, elapsed % LOOP_MS, elapsed, intensity)
       }
       if (!still) frame = requestAnimationFrame(tick)
@@ -82,6 +82,12 @@ export function TourScene({
       className="h-36 w-full rounded-lg bg-background ring-1 ring-border"
     />
   )
+}
+
+const PAINTERS = {
+  screenshot: paintScreenshot,
+  screenVideo: paintScreenVideo,
+  liveDraw: paintLiveDraw,
 }
 
 /** Eased progress from 0 to 1 between two moments of the loop. */
@@ -138,6 +144,47 @@ function paintScreenshot(
   if (flash > 0) {
     ctx.fillStyle = `rgba(255, 255, 255, ${flash * 0.35})`
     ctx.fillRect(rect.x, rect.y, rect.width, rect.height)
+  }
+  paintPointer(ctx, pointer)
+}
+
+function paintScreenVideo(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  elapsed: number,
+  intensity: ScreenshotBorderIntensity,
+) {
+  const { x, y, width, height } = SELECTION
+  const dragged = progress(time, 300, 1300)
+  const rect = { x, y, width: width * dragged, height: height * dragged }
+  const pointer = { x: x + rect.width, y: y + rect.height }
+  const recording = time > 3000
+
+  if (recording) {
+    ctx.strokeStyle = "#ef4444"
+    ctx.lineWidth = 2
+    ctx.strokeRect(x, y, width, height)
+    paintPointer(ctx, mix(pointer, { x: 330, y: 70 }, progress(time, 3200, 4600)))
+    ctx.globalAlpha = Math.floor(time / 500) % 2 === 0 ? 1 : 0.35
+    ctx.fillStyle = "#ef4444"
+    ctx.beginPath()
+    ctx.arc(x + width - 14, y + 14, 5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.globalAlpha = 1
+    return
+  }
+  dimOutside(ctx, WIDTH, HEIGHT, dragged > 0.01 ? rect : null)
+  if (dragged > 0.01) drawSnapRect(ctx, rect, elapsed, intensity)
+  if (time > 1500) {
+    ctx.fillStyle = "rgba(0, 0, 0, 0.75)"
+    ctx.beginPath()
+    ctx.arc(x + width / 2, y + height / 2, 24, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = "#ffffff"
+    ctx.font = "500 26px 'Geist Variable', sans-serif"
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx.fillText(String(3 - Math.floor((time - 1500) / 501)), x + width / 2, y + height / 2 + 1)
   }
   paintPointer(ctx, pointer)
 }

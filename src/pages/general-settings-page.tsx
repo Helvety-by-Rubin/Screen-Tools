@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -20,7 +21,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@/components/ui/toggle-group"
-import { resetSettings } from "@/lib/api"
+import { isStoreInstall, resetSettings } from "@/lib/api"
 import type { AppSettings, ScreenshotBorderIntensity } from "@/lib/types"
 
 type Props = {
@@ -30,6 +31,12 @@ type Props = {
 }
 
 export function GeneralSettingsPage({ settings, onChange, onStartTour }: Props) {
+  const [store, setStore] = useState(false)
+
+  useEffect(() => {
+    void isStoreInstall().then(setStore)
+  }, [])
+
   async function patch(partial: Partial<AppSettings>) {
     await onChange({ ...settings, ...partial })
   }
@@ -45,7 +52,7 @@ export function GeneralSettingsPage({ settings, onChange, onStartTour }: Props) 
       <header className="flex flex-col gap-1">
         <h1 className="font-heading text-xl">General</h1>
         <p className="text-sm text-muted-foreground">
-          Tray, startup, hotkeys, updates, and border style.
+          Tray, startup, hotkeys, {store ? "" : "updates, "}and border style.
         </p>
       </header>
       <Card size="sm">
@@ -69,7 +76,7 @@ export function GeneralSettingsPage({ settings, onChange, onStartTour }: Props) 
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor="listeners">Global hotkeys</FieldLabel>
-                <FieldDescription>Turns the screenshot, Live Draw, and Live Cursor hotkeys on or off together. Windows only for now.</FieldDescription>
+                <FieldDescription>Turns the screenshot, Screen Video, Live Draw, and Live Cursor hotkeys on or off together. Windows only for now.</FieldDescription>
               </FieldContent>
               <Switch
                 id="listeners"
@@ -90,19 +97,21 @@ export function GeneralSettingsPage({ settings, onChange, onStartTour }: Props) 
                 onCheckedChange={(checked) => void patch({ runAtStartup: checked })}
               />
             </Field>
-            <Field orientation="horizontal">
-              <FieldContent>
-                <FieldLabel htmlFor="updates">Check for updates automatically</FieldLabel>
-                <FieldDescription>
-                  Asks GitHub for the latest version. Nothing is downloaded or installed until you choose to.
-                </FieldDescription>
-              </FieldContent>
-              <Switch
-                id="updates"
-                checked={settings.checkForUpdates}
-                onCheckedChange={(checked) => void patch({ checkForUpdates: checked })}
-              />
-            </Field>
+            {!store && (
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel htmlFor="updates">Check for updates automatically</FieldLabel>
+                  <FieldDescription>
+                    Asks GitHub for the latest version. Nothing is downloaded or installed until you choose to.
+                  </FieldDescription>
+                </FieldContent>
+                <Switch
+                  id="updates"
+                  checked={settings.checkForUpdates}
+                  onCheckedChange={(checked) => void patch({ checkForUpdates: checked })}
+                />
+              </Field>
+            )}
           </FieldGroup>
         </CardContent>
       </Card>

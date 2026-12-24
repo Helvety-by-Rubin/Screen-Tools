@@ -19,7 +19,7 @@ export function PrivacyNote() {
         Free and private
       </p>
       <p className="text-muted-foreground">
-        Screen Tools is free and fully open source. There is no tracking, and your images stay on
+        Screen Tools is free and fully open source. There is no tracking, and your images and videos stay on
         this device. Helvety receives no information about you or how you use the app.
       </p>
       <Button

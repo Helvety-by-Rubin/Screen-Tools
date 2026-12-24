@@ -75,27 +75,33 @@ pub struct SelectionCommit {
     pub height: i32,
 }
 
-pub fn start_screenshot_session(app: AppHandle) -> AppResult<()> {
+/// Freezes the screen to select an area, for a screenshot or a video.
+pub fn start_selection_session(app: &AppHandle, kind: HotkeySessionKind) -> AppResult<()> {
     let overlay = app.state::<ActiveOverlay>();
-    if !overlay.try_begin(HotkeySessionKind::Screenshot) {
+    if !overlay.try_begin(kind) {
         return Ok(());
     }
-    let result = open_screenshot_session(&app);
+    let result = open_selection_session(app, kind);
     if result.is_err() {
-        end_capture_session(&app);
+        end_capture_session(app);
     }
     result
 }
 
-/// Releases everything a screenshot session holds, so the next one can start.
+/// Releases everything a selection holds, so the next session can start.
 fn end_capture_session(app: &AppHandle) {
+    close_selection(app);
+    app.state::<ActiveOverlay>().end();
+}
+
+/// Unfreezes the screen, while the session itself can go on.
+fn close_selection(app: &AppHandle) {
     overlay::close_capture_overlays(app);
     *app.state::<CaptureState>().freeze.lock() = None;
-    app.state::<ActiveOverlay>().end();
     crate::live_cursor::resume(app);
 }
 
-fn open_screenshot_session(app: &AppHandle) -> AppResult<()> {
+fn open_selection_session(app: &AppHandle, kind: HotkeySessionKind) -> AppResult<()> {
     let settings = app.state::<SettingsStore>().get();
     let folder = resolve_save_folder(app, &settings);
     if folder.exists() && !folder.is_dir() {
@@ -138,6 +144,7 @@ fn open_screenshot_session(app: &AppHandle) -> AppResult<()> {
             monitor,
             show_instructions: settings.show_screenshot_overlay_instructions,
             intensity: settings.screenshot_border_intensity,
+            kind,
         })
         .collect();
     *app.state::<CaptureState>().freeze.lock() = Some(FreezeSession {
@@ -151,7 +158,10 @@ fn open_screenshot_session(app: &AppHandle) -> AppResult<()> {
 
 pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<Option<String>> {
     if matches!(commit.mode, SelectionCommitMode::Cancel) {
-        end_capture_session(app);
+        // A late cancel from another monitor must not end the recording that follows.
+        if !crate::screen_video::is_on(app) {
+            end_capture_session(app);
+        }
         return Ok(None);
     }
 
@@ -185,6 +195,25 @@ pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<O
     });
     if crop.width <= 0 || crop.height <= 0 {
         return Err(AppError::msg("Selection is empty."));
+    }
+    let kind = session.overlays.first().map(|overlay| overlay.kind);
+    if kind == Some(HotkeySessionKind::ScreenVideo) {
+        let edge = crate::screen_video::MIN_EDGE;
+        if crop.width < edge || crop.height < edge {
+            return Err(AppError::msg(format!(
+                "Select at least {edge} × {edge} pixels for a video."
+            )));
+        }
+        let monitor = frame.bounds;
+        drop(freeze);
+        let area = Rect {
+            x: crop.x + monitor.x,
+            y: crop.y + monitor.y,
+            ..crop
+        };
+        crate::screen_video::start(app, area, monitor)?;
+        close_selection(app);
+        return Ok(None);
     }
 
     let cropped = crop_image(&frame.image, &crop);

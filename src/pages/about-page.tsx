@@ -12,17 +12,19 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { releaseUrl, updateLabel, useUpdate } from "@/hooks/use-update"
-import { appVersion, checkForUpdates, errorMessage, isPortableInstall } from "@/lib/api"
+import { appVersion, checkForUpdates, errorMessage, isPortableInstall, isStoreInstall } from "@/lib/api"
 
 export function AboutPage() {
   const [version, setVersion] = useState("…")
   const [portable, setPortable] = useState(false)
+  const [store, setStore] = useState(false)
   const [checking, setChecking] = useState(false)
   const { status, apply, busy } = useUpdate()
 
   useEffect(() => {
     void appVersion().then(setVersion)
     void isPortableInstall().then(setPortable)
+    void isStoreInstall().then(setStore)
   }, [])
 
   async function onCheck() {
@@ -42,7 +44,7 @@ export function AboutPage() {
       <header className="flex flex-col gap-1">
         <h1 className="font-heading text-xl">About</h1>
         <p className="text-sm text-muted-foreground">
-          Cross-platform screenshot, Live Draw, and PNG editor, with Live Cursor on Windows. Licensed AGPL-3.0-or-later.
+          Cross-platform screenshot, Live Draw, and PNG editor, with Screen Video and Live Cursor on Windows. Licensed AGPL-3.0-or-later.
         </p>
       </header>
       <Card size="sm">
@@ -51,7 +53,7 @@ export function AboutPage() {
             <HelvetyMark className="size-10 shrink-0 rounded-md" />
             <div className="flex min-w-0 flex-col gap-1">
               <CardTitle>Screen Tools</CardTitle>
-              <CardDescription>Version {version}{portable ? " · portable" : ""}</CardDescription>
+              <CardDescription>Version {version}{portable ? " · portable" : store ? " · Microsoft Store" : ""}</CardDescription>
             </div>
           </div>
         </CardHeader>
@@ -60,7 +62,7 @@ export function AboutPage() {
             Freeze the screen, annotate, and draw over the live desktop.
           </p>
           <div className="flex flex-wrap gap-2">
-            {status.state === "idle" ? (
+            {store ? null : status.state === "idle" ? (
               <Button disabled={checking} onClick={() => void onCheck()}>
                 {checking ? "Checking…" : "Check for updates"}
               </Button>

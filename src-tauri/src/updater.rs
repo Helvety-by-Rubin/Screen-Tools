@@ -87,8 +87,11 @@ fn set_status(app: &AppHandle, status: UpdateStatus) {
 }
 
 /// Checks for updates shortly after launch and then periodically, unless the
-/// user turned automatic checks off.
+/// user turned automatic checks off or the Microsoft Store updates the app.
 pub fn start_background_checks(app: &AppHandle) {
+    if crate::store::is_store_install() {
+        return;
+    }
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("update-check".to_string())
@@ -110,6 +113,9 @@ pub fn start_background_checks(app: &AppHandle) {
 }
 
 pub async fn check(app: &AppHandle) -> AppResult<UpdateStatus> {
+    if crate::store::is_store_install() {
+        return Ok(UpdateStatus::Idle);
+    }
     let current = app.state::<UpdateState>().status();
     if current.in_progress() {
         return Ok(current);
@@ -278,7 +284,7 @@ fn install_package(app: &AppHandle, update: &Update, package: &[u8]) -> AppResul
     close_editors(app)?;
     if app.state::<ActiveOverlay>().is_active() {
         return Err(AppError::msg(
-            "Finish the current screenshot or Live Draw session, then restart to update.",
+            "Finish the current screenshot, recording, or Live Draw session, then restart to update.",
         ));
     }
 

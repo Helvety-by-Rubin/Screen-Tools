@@ -1,7 +1,7 @@
 {
   "name": "helvety-screen-tools",
   "private": true,
-  "version": "0.9.1",
+  "version": "0.10.0",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "tauri:store": "tauri build --bundles nsis --config src-tauri/tauri.microsoftstore.conf.json",
+    "tauri:store": "node scripts/build-msix.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

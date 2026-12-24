@@ -24,12 +24,14 @@ pub fn save_settings(
     hotkeys: State<HotkeyService>,
     settings: AppSettings,
 ) -> AppResult<AppSettings> {
-    let previous_folder = store.get().save_folder_path;
+    let previous = store.get();
     let saved = store.replace(settings)?;
     hotkeys.reload(&saved);
-    crate::autostart::sync(&app, &saved);
+    if saved.run_at_startup != previous.run_at_startup {
+        crate::autostart::apply(&app, saved.run_at_startup);
+    }
     crate::live_cursor::apply_settings(&app, &saved);
-    if saved.save_folder_path != previous_folder {
+    if saved.save_folder_path != previous.save_folder_path {
         gallery::emit_changed(&app);
     }
     Ok(saved)
@@ -41,12 +43,14 @@ pub fn reset_settings(
     store: State<SettingsStore>,
     hotkeys: State<HotkeyService>,
 ) -> AppResult<AppSettings> {
-    let previous_folder = store.get().save_folder_path;
+    let previous = store.get();
     let saved = store.reset()?;
     hotkeys.reload(&saved);
-    crate::autostart::sync(&app, &saved);
+    if saved.run_at_startup != previous.run_at_startup {
+        crate::autostart::apply(&app, saved.run_at_startup);
+    }
     crate::live_cursor::apply_settings(&app, &saved);
-    if saved.save_folder_path != previous_folder {
+    if saved.save_folder_path != previous.save_folder_path {
         gallery::emit_changed(&app);
     }
     Ok(saved)
@@ -170,11 +174,14 @@ pub fn cancel_hotkey_listen(hotkeys: State<HotkeyService>) {
     hotkeys.cancel_listen();
 }
 
-/// Starts a session from the main window, or turns Live Cursor on or off. Creates windows, so it
+/// Starts a session from the main window, stops a recording, or turns Live Cursor on or off. Creates windows, so it
 /// must not run on the main thread.
 #[tauri::command(async)]
 pub fn start_session(app: AppHandle, kind: HotkeySessionKind, minimize_app: bool) -> AppResult<()> {
     if app.state::<ActiveOverlay>().is_active() {
+        if kind == HotkeySessionKind::ScreenVideo {
+            crate::screen_video::stop(&app);
+        }
         return Ok(());
     }
     if minimize_app {
@@ -190,6 +197,16 @@ pub fn start_session(app: AppHandle, kind: HotkeySessionKind, minimize_app: bool
 #[tauri::command]
 pub fn is_live_cursor_on(live_cursor: State<crate::live_cursor::LiveCursor>) -> bool {
     live_cursor.is_on()
+}
+
+#[tauri::command]
+pub fn is_screen_video_on(app: AppHandle) -> bool {
+    crate::screen_video::is_on(&app)
+}
+
+#[tauri::command(async)]
+pub fn list_sound_devices() -> AppResult<crate::screen_video::SoundDevices> {
+    crate::screen_video::sound_devices()
 }
 
 #[tauri::command]
@@ -241,6 +258,11 @@ pub fn livedraw_bootstrap(app: AppHandle) -> AppResult<crate::livedraw::LiveDraw
 }
 
 #[tauri::command]
+pub fn recording_bootstrap(app: AppHandle) -> AppResult<overlay::RecordingOverlayInit> {
+    crate::screen_video::overlay_init(&app)
+}
+
+#[tauri::command]
 pub fn commit_selection(app: AppHandle, commit: SelectionCommit) -> AppResult<Option<String>> {
     capture::commit_selection(&app, commit)
 }
@@ -265,6 +287,16 @@ pub fn end_live_draw(app: AppHandle) {
 #[tauri::command(async)]
 pub fn load_editor_image(path: String) -> AppResult<compose::ComposeResult> {
     compose::load_image_preview(&path)
+}
+
+/// Lets the main window play a video from the captures folder.
+#[tauri::command(async)]
+pub fn allow_video_playback(app: AppHandle, path: String) -> AppResult<()> {
+    let path = std::path::Path::new(&path);
+    if !gallery::is_video(path) {
+        return Err(crate::error::AppError::msg("This is not a video."));
+    }
+    Ok(app.asset_protocol_scope().allow_file(path)?)
 }
 
 #[tauri::command(async)]
@@ -301,6 +333,11 @@ pub fn app_version() -> String {
 #[tauri::command]
 pub fn is_portable_install() -> bool {
     crate::portable::is_portable()
+}
+
+#[tauri::command]
+pub fn is_store_install() -> bool {
+    crate::store::is_store_install()
 }
 
 #[tauri::command]

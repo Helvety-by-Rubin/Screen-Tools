@@ -5,6 +5,7 @@ import {
   MousePointerClickIcon,
   PenLineIcon,
   SquareIcon,
+  VideoIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -15,6 +16,7 @@ import {
   SidebarMenuButton,
 } from "@/components/ui/sidebar"
 import { useLiveCursor } from "@/hooks/use-live-cursor"
+import { useScreenVideo } from "@/hooks/use-screen-video"
 import { errorMessage, startSession } from "@/lib/api"
 import { activeHotkey } from "@/lib/hotkeys"
 import { IS_WINDOWS } from "@/lib/platform"
@@ -25,6 +27,12 @@ const TOOLS: { kind: SessionKind; label: string; action: string; icon: typeof Ca
   { kind: "liveDraw", label: "Live Draw", action: "start Live Draw", icon: PenLineIcon },
 ]
 if (IS_WINDOWS) {
+  TOOLS.splice(1, 0, {
+    kind: "screenVideo",
+    label: "Screen Video",
+    action: "record a video",
+    icon: VideoIcon,
+  })
   TOOLS.push({
     kind: "liveCursor",
     label: "Live Cursor",
@@ -46,9 +54,12 @@ async function launch(kind: SessionKind, minimizeApp: boolean) {
   }
 }
 
-/** Starts a screenshot, Live Draw, or Live Cursor, with the app minimized first or left on screen. */
+/** Starts a screenshot, Screen Video, Live Draw, or Live Cursor, with the app minimized first or left on screen. */
 export function SessionLauncher({ settings }: { settings: AppSettings }) {
-  const liveCursorOn = useLiveCursor()
+  const running: Partial<Record<SessionKind, boolean>> = {
+    liveCursor: useLiveCursor(),
+    screenVideo: useScreenVideo(),
+  }
 
   return TOOLS.map(({ kind, label, action, icon: ToolIcon }) => {
     const hotkey = activeHotkey(settings, kind)
@@ -65,10 +76,10 @@ export function SessionLauncher({ settings }: { settings: AppSettings }) {
           aria-label={label}
           className="flex divide-x divide-sidebar-border overflow-hidden rounded-md bg-background ring-1 ring-sidebar-border"
         >
-          {kind === "liveCursor" && liveCursorOn ? (
+          {running[kind] ? (
             <LauncherButton
               label="Stop"
-              description="Stop Live Cursor"
+              description={`Stop ${label}`}
               icon={SquareIcon}
               onClick={() => void launch(kind, false)}
             />

@@ -22,6 +22,7 @@ use chord::ChordMatcher;
 #[serde(rename_all = "camelCase")]
 pub enum HotkeySessionKind {
     Screenshot,
+    ScreenVideo,
     LiveDraw,
     LiveCursor,
 }
@@ -66,6 +67,11 @@ impl HotkeyRuntime {
                 HotkeySessionKind::Screenshot,
                 settings.capture_hotkey_enabled,
                 &settings.screenshot_hotkey,
+            ),
+            (
+                HotkeySessionKind::ScreenVideo,
+                settings.screen_video_enabled,
+                &settings.screen_video_hotkey,
             ),
             (
                 HotkeySessionKind::LiveDraw,
@@ -131,14 +137,15 @@ impl HotkeyService {
     }
 }
 
-/// Starts a session, or turns Live Cursor on or off, and shows a failure in the main window.
+/// Starts a session, stops a recording, or turns Live Cursor on or off, and shows a failure in the main window.
 /// Returns whether it worked.
 pub fn emit_session(app: &AppHandle, kind: HotkeySessionKind) -> bool {
     let (name, result) = match kind {
         HotkeySessionKind::Screenshot => (
             "the screenshot",
-            crate::capture::start_screenshot_session(app.clone()),
+            crate::capture::start_selection_session(app, kind),
         ),
+        HotkeySessionKind::ScreenVideo => ("Screen Video", crate::screen_video::toggle(app)),
         HotkeySessionKind::LiveDraw => (
             "Live Draw",
             crate::livedraw::start_live_draw_session(app.clone()),

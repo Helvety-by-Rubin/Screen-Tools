@@ -1,7 +1,7 @@
 [package]
 name = "helvety-screen-tools"
-version = "0.9.1"
-description = "Screen Tools — screenshot, Live Draw, Live Cursor, and PNG editor"
+version = "0.10.0"
+description = "Screen Tools — screenshot, Screen Video, Live Draw, Live Cursor, and PNG editor"
 authors = ["Helvety by Rubin"]
 edition = "2024"
 license = "AGPL-3.0-or-later"
@@ -23,7 +23,7 @@ log = "0.4"
 parking_lot = "0.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = ["tray-icon", "image-png", "image-ico"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "image-ico", "protocol-asset"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
@@ -35,16 +35,39 @@ xcap = "0.10"
 [target.'cfg(windows)'.dependencies]
 tiny-skia = { version = "0.12", default-features = false, features = ["simd", "std"] }
 windows = { version = "0.101", features = [
+    "ApplicationModel",
+    "ApplicationModel_Activation",
+    "Foundation",
+    "Graphics",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
     "Win32_System_LibraryLoader",
+    "Win32_System_Performance",
     "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
+windows-registry = "0.101"
 
 [dev-dependencies]
 tempfile = "3"

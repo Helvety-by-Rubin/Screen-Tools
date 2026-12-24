@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react"
-import { ExpandIcon, ImageOffIcon, PencilIcon, TextCursorInputIcon, Trash2Icon } from "lucide-react"
+import { ExpandIcon, ImageOffIcon, PencilIcon, PlayIcon, TextCursorInputIcon, Trash2Icon } from "lucide-react"
 import { cn } from "cn"
 
 import { Badge } from "@/components/ui/badge"
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { captureThumbnail } from "@/lib/api"
-import { dimensions, formatBytes, type GalleryView } from "@/lib/gallery"
+import { dimensions, formatBytes, formatDuration, type GalleryView } from "@/lib/gallery"
 import type { GalleryItem } from "@/lib/types"
 
 /** Recent thumbnails, so filtering and switching views does not reload them. */
@@ -211,11 +211,22 @@ export const GalleryCard = memo(function GalleryCard({
       >
         <span
           className={cn(
-            "block shrink-0 overflow-hidden bg-muted",
+            "relative block shrink-0 overflow-hidden bg-muted",
             list ? "h-12 w-20 rounded-md" : "aspect-video w-full",
           )}
         >
           <Thumbnail item={item} visible={inView} />
+          {item.durationMs === null ? null : (
+            <span
+              className={cn(
+                "absolute flex items-center gap-1 rounded bg-black/75 px-1 text-xs text-white tabular-nums",
+                list ? "right-0.5 bottom-0.5" : "right-2 bottom-2",
+              )}
+            >
+              <PlayIcon className="size-2.5 fill-current" />
+              {formatDuration(item.durationMs)}
+            </span>
+          )}
         </span>
         {list ? (
           <>
@@ -284,16 +295,18 @@ export const GalleryCard = memo(function GalleryCard({
           >
             <ExpandIcon />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            tabIndex={-1}
-            aria-label={`Open ${item.fileName} in the editor`}
-            title="Open in editor"
-            onClick={() => actions.onEdit(item.path)}
-          >
-            <PencilIcon />
-          </Button>
+          {item.durationMs === null ? (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              tabIndex={-1}
+              aria-label={`Open ${item.fileName} in the editor`}
+              title="Open in editor"
+              onClick={() => actions.onEdit(item.path)}
+            >
+              <PencilIcon />
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             size="icon-xs"

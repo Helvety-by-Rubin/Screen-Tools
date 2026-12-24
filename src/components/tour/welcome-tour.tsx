@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { CameraIcon, MousePointerClickIcon, PenLineIcon, PlayIcon, SquareIcon } from "lucide-react"
+import { CameraIcon, MousePointerClickIcon, PenLineIcon, PlayIcon, SquareIcon, VideoIcon } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "cn"
 
@@ -9,7 +9,10 @@ import { describeHotkey, HotkeyKeys, Key } from "@/components/tour/hotkey-keys"
 import { TourScene } from "@/components/tour/tour-scene"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Switch } from "@/components/ui/switch"
 import { useLiveCursor } from "@/hooks/use-live-cursor"
+import { useScreenVideo } from "@/hooks/use-screen-video"
 import { errorMessage, startSession } from "@/lib/api"
 import { activeHotkey } from "@/lib/hotkeys"
 import { IS_WINDOWS } from "@/lib/platform"
@@ -18,7 +21,7 @@ import type { AppSettings, LiveDrawModifier, SessionKind } from "@/lib/types"
 type StepId = "welcome" | SessionKind | "done"
 
 const STEPS: readonly StepId[] = IS_WINDOWS
-  ? ["welcome", "screenshot", "liveDraw", "liveCursor", "done"]
+  ? ["welcome", "screenshot", "screenVideo", "liveDraw", "liveCursor", "done"]
   : ["welcome", "screenshot", "liveDraw", "done"]
 
 const TOOLS: Record<SessionKind, { name: string; summary: string; icon: typeof CameraIcon }> = {
@@ -26,6 +29,11 @@ const TOOLS: Record<SessionKind, { name: string; summary: string; icon: typeof C
     name: "Screenshot",
     summary: "Freeze the screen and capture any part of it.",
     icon: CameraIcon,
+  },
+  screenVideo: {
+    name: "Screen Video",
+    summary: "Record a window or area as a small video to share.",
+    icon: VideoIcon,
   },
   liveDraw: {
     name: "Live Draw",
@@ -47,7 +55,15 @@ const MODIFIER_KEYS: Record<Exclude<LiveDrawModifier, "none">, string> = {
 }
 
 /** Introduces the tools, their hotkeys, and how to leave them. Mount it to start at the first step. */
-export function WelcomeTour({ settings, onClose }: { settings: AppSettings; onClose: () => void }) {
+export function WelcomeTour({
+  settings,
+  onChange,
+  onClose,
+}: {
+  settings: AppSettings
+  onChange: (settings: AppSettings) => Promise<AppSettings>
+  onClose: () => void
+}) {
   const [index, setIndex] = useState(0)
   const nextRef = useRef<HTMLButtonElement>(null)
   const step = STEPS[index]
@@ -84,7 +100,7 @@ export function WelcomeTour({ settings, onClose }: { settings: AppSettings; onCl
             {step === "welcome" ? (
               <WelcomeStep settings={settings} />
             ) : step === "done" ? (
-              <DoneStep settings={settings} />
+              <DoneStep settings={settings} onChange={onChange} />
             ) : (
               <ToolStep kind={step} settings={settings} />
             )}
@@ -172,6 +188,8 @@ function ToolStep({ kind, settings }: { kind: SessionKind; settings: AppSettings
       </div>
       {kind === "screenshot" ? (
         <TourScene kind={kind} intensity={intensity} label="A region is dragged out and captured" />
+      ) : kind === "screenVideo" ? (
+        <TourScene kind={kind} intensity={intensity} label="A region is dragged out and recorded after a countdown" />
       ) : kind === "liveDraw" ? (
         <TourScene kind={kind} intensity={intensity} label="A line, a rectangle, and an arrow are drawn" />
       ) : (
@@ -192,7 +210,8 @@ function ToolStep({ kind, settings }: { kind: SessionKind; settings: AppSettings
 /** Starts the real tool on top of the tour, which is still there afterwards. */
 function TryButton({ kind }: { kind: SessionKind }) {
   const liveCursorOn = useLiveCursor()
-  const stops = kind === "liveCursor" && liveCursorOn
+  const recording = useScreenVideo()
+  const stops = (kind === "liveCursor" && liveCursorOn) || (kind === "screenVideo" && recording)
 
   async function run() {
     try {
@@ -225,6 +244,16 @@ function Controls({ kind, settings }: { kind: SessionKind; settings: AppSettings
           <Control input="Right-click or right-drag">Save and take another</Control>
           <Control input="Scroll">Zoom in on small details</Control>
           <Control input={<EscKey />}>Cancel without saving</Control>
+        </ControlList>
+      )
+    case "screenVideo":
+      return (
+        <ControlList>
+          <Control input="Click a window or drag">Choose what to record</Control>
+          <Control input="3, 2, 1">Recording starts</Control>
+          <Control input={<EscKey />}>Stop, save, and copy the video</Control>
+          <Control input="Settings">Choose whether to record sound</Control>
+          <Control input="Paste in a chat">Share it right away</Control>
         </ControlList>
       )
     case "liveDraw": {
@@ -275,13 +304,38 @@ function Controls({ kind, settings }: { kind: SessionKind; settings: AppSettings
   }
 }
 
-function DoneStep({ settings }: { settings: AppSettings }) {
+function DoneStep({
+  settings,
+  onChange,
+}: {
+  settings: AppSettings
+  onChange: (settings: AppSettings) => Promise<AppSettings>
+}) {
+  async function setRunAtStartup(runAtStartup: boolean) {
+    try {
+      await onChange({ ...settings, runAtStartup })
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, "Could not save the setting"))
+    }
+  }
+
   return (
     <>
       <div className="flex flex-col gap-1.5 pt-4 pr-8">
         <DialogTitle className="text-xl">You're all set</DialogTitle>
         <DialogDescription>A few things worth knowing.</DialogDescription>
       </div>
+      <Field orientation="horizontal" className="rounded-lg p-3 ring-1 ring-border">
+        <FieldContent>
+          <FieldLabel htmlFor="tour-startup">Start with the operating system</FieldLabel>
+          <FieldDescription>Starts hidden in the tray, so the tools are always ready.</FieldDescription>
+        </FieldContent>
+        <Switch
+          id="tour-startup"
+          checked={settings.runAtStartup}
+          onCheckedChange={(checked) => void setRunAtStartup(checked)}
+        />
+      </Field>
       <dl className="flex flex-col gap-4">
         {IS_WINDOWS ? (
           <Tip title="Stuck in a tool?">
@@ -292,8 +346,8 @@ function DoneStep({ settings }: { settings: AppSettings }) {
             Press <EscKey />.
           </Tip>
         )}
-        <Tip title="Your screenshots">
-          They are saved as PNG files and listed under Captures. Click one to edit it.
+        <Tip title="Your captures">
+          {IS_WINDOWS ? "Screenshots and videos" : "Screenshots"} are listed under Captures. Click a screenshot to edit it.
         </Tip>
         {settings.minimizeToTrayOnClose ? (
           <Tip title="Closing the window">

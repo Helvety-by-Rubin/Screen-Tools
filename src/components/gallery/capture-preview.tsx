@@ -17,8 +17,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
-import { errorMessage, loadEditorImage } from "@/lib/api"
-import { dimensions, formatBytes } from "@/lib/gallery"
+import { errorMessage, loadEditorImage, videoSource } from "@/lib/api"
+import { dimensions, formatBytes, formatDuration, isVideo } from "@/lib/gallery"
 import type { GalleryItem } from "@/lib/types"
 
 type CapturePreviewProps = {
@@ -52,6 +52,8 @@ export function CapturePreview({
         <DialogContent
           className="h-[calc(100%-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-[calc(100%-2rem)]"
           onKeyDown={(event) => {
+            // The arrow keys seek in a focused video.
+            if (event.target instanceof HTMLVideoElement && event.key !== "Delete") return
             if (event.key === "ArrowLeft" && previous) onPathChange(previous.path)
             else if (event.key === "ArrowRight" && next) onPathChange(next.path)
             else if (event.key === "Delete" && !event.repeat) onDelete(item.path)
@@ -62,12 +64,17 @@ export function CapturePreview({
           <DialogHeader className="min-w-0 pr-8">
             <DialogTitle className="truncate leading-normal">{item.fileName}</DialogTitle>
             <DialogDescription>
-              {[item.modifiedDisplay, dimensions(item), formatBytes(item.sizeBytes)]
+              {[
+                item.modifiedDisplay,
+                item.durationMs === null ? "" : formatDuration(item.durationMs),
+                dimensions(item),
+                formatBytes(item.sizeBytes),
+              ]
                 .filter(Boolean)
                 .join(" · ")}
             </DialogDescription>
           </DialogHeader>
-          <PreviewImage key={`${item.path}|${item.modifiedUnix}`} item={item} />
+          <Preview key={`${item.path}|${item.modifiedUnix}`} item={item} />
           {/* Toasts appear at the bottom right, so the actions stay on the left. */}
           <div className="flex flex-row-reverse flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -96,13 +103,15 @@ export function CapturePreview({
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button onClick={() => onEdit(item.path)}>
-                <PencilIcon data-icon="inline-start" />
-                Edit
-              </Button>
+              {isVideo(item) ? null : (
+                <Button onClick={() => onEdit(item.path)}>
+                  <PencilIcon data-icon="inline-start" />
+                  Edit
+                </Button>
+              )}
               <Button variant="outline" onClick={() => onCopy(item.path)}>
                 <CopyIcon data-icon="inline-start" />
-                Copy image
+                {isVideo(item) ? "Copy video" : "Copy image"}
               </Button>
               <Button variant="outline" onClick={() => onReveal(item.path)}>
                 <FolderSearchIcon data-icon="inline-start" />
@@ -120,15 +129,18 @@ export function CapturePreview({
   )
 }
 
-function PreviewImage({ item }: { item: GalleryItem }) {
+function Preview({ item }: { item: GalleryItem }) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    loadEditorImage(item.path)
-      .then((image) => {
-        if (!cancelled) setUrl(image.previewDataUrl)
+    const source = isVideo(item)
+      ? videoSource(item.path)
+      : loadEditorImage(item.path).then((image) => image.previewDataUrl)
+    source
+      .then((loaded) => {
+        if (!cancelled) setUrl(loaded)
       })
       .catch((reason: unknown) => {
         if (!cancelled) setError(errorMessage(reason, "Could not load the capture"))
@@ -136,11 +148,24 @@ function PreviewImage({ item }: { item: GalleryItem }) {
     return () => {
       cancelled = true
     }
-  }, [item.path])
+  }, [item.path, item.durationMs])
 
   return (
     <div className="flex min-h-0 items-center justify-center overflow-hidden rounded-lg bg-muted/50">
-      {url ? (
+      {url && isVideo(item) ? (
+        <video
+          src={url}
+          controls
+          autoPlay
+          loop
+          aria-label={item.fileName}
+          className="max-h-full max-w-full"
+          onError={() => {
+            setUrl(null)
+            setError("Could not play the video")
+          }}
+        />
+      ) : url ? (
         <img src={url} alt={item.fileName} className="max-h-full max-w-full object-contain" />
       ) : error ? (
         <p className="text-sm text-muted-foreground">{error}</p>

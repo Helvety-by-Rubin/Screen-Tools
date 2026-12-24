@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capabilities for Screen Tools windows",
-  "windows": ["main", "overlay-*", "livedraw", "editor-*"],
+  "windows": ["main", "overlay-*", "livedraw", "recording", "editor-*"],
   "permissions": [
     "core:default",
     "core:window:allow-close",

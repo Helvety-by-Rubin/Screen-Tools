@@ -4,7 +4,7 @@ export type LiveDrawModifier = "shift" | "control" | "win" | "alt" | "none"
 
 export type LiveCursorStyle = "animated" | "solid" | "system"
 
-export type SessionKind = "screenshot" | "liveDraw" | "liveCursor"
+export type SessionKind = "screenshot" | "screenVideo" | "liveDraw" | "liveCursor"
 
 export type HotkeySettings = {
   modifiers: number
@@ -77,6 +77,13 @@ export type AppSettings = {
   liveCursorPulsesEnabled: boolean
   liveCursorScrollEnabled: boolean
   liveCursorTailEnabled: boolean
+  screenVideoHotkey: HotkeySettings
+  screenVideoEnabled: boolean
+  screenVideoComputerAudio: boolean
+  /** The default device if null, like for the microphone. */
+  screenVideoComputerAudioDevice: string | null
+  screenVideoMicrophone: boolean
+  screenVideoMicrophoneDevice: string | null
   editor: EditorUiSettings
 }
 
@@ -90,6 +97,8 @@ export type GalleryItem = {
   width: number
   height: number
   edited: boolean
+  /** Only videos have a length. */
+  durationMs: number | null
 }
 
 export type DeleteOutcome = {
@@ -120,6 +129,27 @@ export type OverlayInit = {
   monitor: MonitorOverlay
   showInstructions: boolean
   intensity: ScreenshotBorderIntensity
+  /** Whether the area is for a screenshot or a video. */
+  kind: SessionKind
+}
+
+export type RecordingInit = {
+  /** Relative to the monitor, in screen pixels. */
+  area: Rect
+  monitor: Rect
+  intensity: ScreenshotBorderIntensity
+  computerAudio: boolean
+  microphone: boolean
+}
+
+export type SoundDevice = {
+  id: string
+  name: string
+}
+
+export type SoundDevices = {
+  outputs: SoundDevice[]
+  microphones: SoundDevice[]
 }
 
 export type SessionNotice = {
@@ -166,6 +196,7 @@ export type RouteId =
   | "gallery"
   | "settings-general"
   | "settings-screenshot"
+  | "settings-screenvideo"
   | "settings-livedraw"
   | "settings-livecursor"
   | "about"

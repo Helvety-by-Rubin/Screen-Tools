@@ -53,8 +53,10 @@ impl LiveCursor {
         write_marker(app);
         match worker::Worker::start(&settings) {
             Ok(started) => {
-                // Starts to show once the screenshot or Live Draw ends.
-                if app.state::<crate::overlay::ActiveOverlay>().is_active() {
+                // Starts to show once the screenshot or Live Draw ends. A recording shows it.
+                if app.state::<crate::overlay::ActiveOverlay>().is_active()
+                    && !crate::screen_video::is_on(app)
+                {
                     started.suspend();
                 }
                 *worker = Some(started);

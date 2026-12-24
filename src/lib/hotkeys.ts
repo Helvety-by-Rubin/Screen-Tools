@@ -8,6 +8,7 @@ export function activeHotkey(settings: AppSettings, kind: SessionKind) {
   }
   const [enabled, hotkey] = {
     screenshot: [settings.captureHotkeyEnabled, settings.screenshotHotkey] as const,
+    screenVideo: [settings.screenVideoEnabled, settings.screenVideoHotkey] as const,
     liveDraw: [settings.liveDrawEnabled, settings.liveDrawHotkey] as const,
     liveCursor: [settings.liveCursorEnabled, settings.liveCursorHotkey] as const,
   }[kind]

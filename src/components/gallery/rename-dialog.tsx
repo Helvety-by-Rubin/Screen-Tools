@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { errorMessage, renameCapture } from "@/lib/api"
+import { isVideo } from "@/lib/gallery"
 import type { GalleryItem } from "@/lib/types"
 
 type RenameDialogProps = {
@@ -28,7 +29,7 @@ export function RenameDialog({ item, onClose, onRenamed }: RenameDialogProps) {
 }
 
 function RenameForm({ item, onClose, onRenamed }: RenameDialogProps & { item: GalleryItem }) {
-  const [name, setName] = useState(item.fileName.replace(/\.png$/i, ""))
+  const [name, setName] = useState(item.fileName.replace(/\.(png|mp4)$/i, ""))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -54,7 +55,7 @@ function RenameForm({ item, onClose, onRenamed }: RenameDialogProps & { item: Ga
       >
         <DialogHeader>
           <DialogTitle>Rename capture</DialogTitle>
-          <DialogDescription>The .png extension is kept.</DialogDescription>
+          <DialogDescription>The .{isVideo(item) ? "mp4" : "png"} extension is kept.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-1.5">
           <Input

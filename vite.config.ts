@@ -42,6 +42,7 @@ export default defineConfig(() => ({
         main: path.resolve(projectRoot, "index.html"),
         overlay: path.resolve(projectRoot, "overlay.html"),
         livedraw: path.resolve(projectRoot, "livedraw.html"),
+        recording: path.resolve(projectRoot, "recording.html"),
         editor: path.resolve(projectRoot, "editor.html"),
       },
     },

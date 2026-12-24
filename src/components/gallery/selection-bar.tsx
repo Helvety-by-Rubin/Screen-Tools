@@ -1,7 +1,7 @@
 import { CopyIcon, FolderSearchIcon, ListChecksIcon, Trash2Icon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { formatBytes } from "@/lib/gallery"
+import { formatBytes, isVideo } from "@/lib/gallery"
 import type { GalleryItem } from "@/lib/types"
 
 type SelectionBarProps = {
@@ -41,7 +41,7 @@ export function SelectionBar({
         </Button>
         <Button variant="outline" onClick={onCopy}>
           <CopyIcon data-icon="inline-start" />
-          {selected.length === 1 ? "Copy image" : "Copy files"}
+          {selected.length > 1 ? "Copy files" : selected.some(isVideo) ? "Copy video" : "Copy image"}
         </Button>
         <Button variant="outline" onClick={onReveal}>
           <FolderSearchIcon data-icon="inline-start" />

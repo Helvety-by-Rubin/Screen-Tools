@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::capture::{jpeg_bytes_public, jpeg_data_url_from_bytes};
 use crate::error::{AppError, AppResult};
+use crate::screen_video::mp4::read_info;
 use crate::settings::{SettingsStore, resolve_save_folder};
 
 #[derive(Debug, Clone, Serialize)]
@@ -23,11 +24,13 @@ pub struct GalleryItem {
     pub relative_age: String,
     pub modified_unix: i64,
     pub size_bytes: u64,
-    /// Zero when the PNG header cannot be read.
+    /// Zero when the file header cannot be read.
     pub width: u32,
     pub height: u32,
     /// Written by the editor rather than captured from the screen.
     pub edited: bool,
+    /// Only videos have a length.
+    pub duration_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -52,7 +55,8 @@ pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<Ga
     };
     for entry in read_dir.flatten() {
         let path = entry.path();
-        if !is_png(&path) {
+        let video = is_video(&path);
+        if !video && !is_png(&path) {
             continue;
         }
         let metadata = match entry.metadata() {
@@ -62,7 +66,13 @@ pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<Ga
         let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         let datetime = DateTime::<Local>::from(modified);
         let age = now.signed_duration_since(datetime);
-        let (width, height) = png_dimensions(&path).unwrap_or_default();
+        let (width, height, duration_ms) = if video {
+            let info = read_info(&path).unwrap_or_default();
+            (info.width, info.height, Some(info.duration_ms))
+        } else {
+            let (width, height) = png_dimensions(&path).unwrap_or_default();
+            (width, height, None)
+        };
         items.push(GalleryItem {
             path: path.to_string_lossy().into_owned(),
             file_name: path
@@ -77,7 +87,8 @@ pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<Ga
             height,
             edited: path
                 .file_stem()
-                .is_some_and(|stem| is_editor_export(&stem.to_string_lossy())),
+                .is_some_and(|stem| !video && is_editor_export(&stem.to_string_lossy())),
+            duration_ms,
         });
     }
     items.sort_by_key(|item| std::cmp::Reverse(item.modified_unix));
@@ -94,9 +105,13 @@ pub fn thumbnail_data_url(path: &str, cache_dir: &Path) -> AppResult<String> {
         return Ok(jpeg_data_url_from_bytes(&bytes));
     }
 
-    let image = image::open(path)?.to_rgba8();
-    let (width, height) = image.dimensions();
     let max_width = 520u32;
+    let image = if is_video(source) {
+        crate::screen_video::thumbnail(source, max_width)?
+    } else {
+        image::open(path)?.to_rgba8()
+    };
+    let (width, height) = image.dimensions();
     let resized = if width > max_width {
         let height = ((u64::from(height) * u64::from(max_width)) / u64::from(width.max(1))) as u32;
         image::imageops::resize(&image, max_width, height.max(1), FilterType::Triangle)
@@ -141,8 +156,8 @@ fn thumbnail_cache_file(cache_dir: &Path, source: &Path) -> Option<PathBuf> {
 /// Deletes several captures at once: to the Recycle Bin on Windows, permanently elsewhere.
 pub fn delete_captures(paths: &[String]) -> AppResult<DeleteOutcome> {
     let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-    if files.iter().any(|file| !is_png(file)) {
-        return Err(AppError::msg("Only PNG captures can be deleted."));
+    if files.iter().any(|file| !is_capture(file)) {
+        return Err(AppError::msg("Only captures can be deleted."));
     }
     let existing: Vec<PathBuf> = files.into_iter().filter(|file| file.exists()).collect();
     if existing.is_empty() {
@@ -191,12 +206,18 @@ pub fn rename_capture(path: &str, new_name: &str) -> AppResult<String> {
 }
 
 fn renamed_path(source: &Path, new_name: &str) -> AppResult<PathBuf> {
-    if !is_png(source) {
-        return Err(AppError::msg("Only PNG captures can be renamed."));
-    }
+    let extension = if is_png(source) {
+        ".png"
+    } else if is_video(source) {
+        ".mp4"
+    } else {
+        return Err(AppError::msg("Only captures can be renamed."));
+    };
     let name = new_name.trim();
     let stem = match name.char_indices().rev().nth(3) {
-        Some((index, _)) if name[index..].eq_ignore_ascii_case(".png") => name[..index].trim_end(),
+        Some((index, _)) if name[index..].eq_ignore_ascii_case(extension) => {
+            name[..index].trim_end()
+        }
         _ => name,
     };
     if stem.is_empty() {
@@ -208,7 +229,7 @@ fn renamed_path(source: &Path, new_name: &str) -> AppResult<PathBuf> {
             r#"A name cannot start with a dot or contain < > : " / \ | ? *"#,
         ));
     }
-    Ok(source.with_file_name(format!("{stem}.png")))
+    Ok(source.with_file_name(format!("{stem}{extension}")))
 }
 
 #[cfg(windows)]
@@ -257,9 +278,22 @@ pub fn emit_changed(app: &AppHandle) {
 }
 
 pub fn is_png(path: &Path) -> bool {
+    has_extension(path, "png")
+}
+
+/// Videos are only recorded, and can only be shown, on Windows for now.
+pub fn is_video(path: &Path) -> bool {
+    cfg!(windows) && has_extension(path, "mp4")
+}
+
+fn is_capture(path: &Path) -> bool {
+    is_png(path) || is_video(path)
+}
+
+fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
 }
 
 /// Reads the size from the PNG header without decoding the image.
@@ -345,6 +379,12 @@ mod tests {
             assert!(renamed_path(&source, bad).is_err(), "{bad:?}");
         }
         assert!(renamed_path(Path::new("notes.txt"), "new").is_err());
+        for name in ["new", "new.mp4"] {
+            assert_eq!(
+                renamed_path(Path::new("old.mp4"), name).unwrap(),
+                Path::new("new.mp4")
+            );
+        }
     }
 
     #[test]

@@ -13,6 +13,7 @@ import { GalleryPage } from "@/pages/gallery-page"
 import { GeneralSettingsPage } from "@/pages/general-settings-page"
 import { LiveCursorSettingsPage } from "@/pages/live-cursor-settings-page"
 import { LiveDrawSettingsPage } from "@/pages/livedraw-settings-page"
+import { ScreenVideoSettingsPage } from "@/pages/screen-video-settings-page"
 import { ScreenshotSettingsPage } from "@/pages/screenshot-settings-page"
 
 export default function App() {
@@ -80,6 +81,9 @@ export default function App() {
         {route === "settings-screenshot" ? (
           <ScreenshotSettingsPage settings={settings} onChange={persist} />
         ) : null}
+        {route === "settings-screenvideo" ? (
+          <ScreenVideoSettingsPage settings={settings} onChange={persist} />
+        ) : null}
         {route === "settings-livedraw" ? (
           <LiveDrawSettingsPage settings={settings} onChange={persist} />
         ) : null}
@@ -91,6 +95,7 @@ export default function App() {
       {tourOpen ? (
         <WelcomeTour
           settings={settings}
+          onChange={persist}
           onClose={() => {
             setTourOpen(false)
             markTourSeen()

@@ -1,7 +1,8 @@
+import { IS_WINDOWS } from "@/lib/platform"
 import type { GalleryItem } from "@/lib/types"
 
 export type DateFilter = "any" | "today" | "week" | "month"
-export type KindFilter = "all" | "captured" | "edited"
+export type KindFilter = "all" | "captured" | "edited" | "video"
 export type SortOrder = "newest" | "oldest" | "name" | "largest"
 export type GalleryView = "grid" | "large" | "list"
 
@@ -47,7 +48,13 @@ export const KIND_LABELS: Record<KindFilter, string> = {
   all: "All captures",
   captured: "Originals",
   edited: "Edited",
+  video: "Videos",
 }
+
+/** Only Windows has videos for now. */
+export const KINDS: readonly KindFilter[] = IS_WINDOWS
+  ? ["all", "captured", "edited", "video"]
+  : ["all", "captured", "edited"]
 
 export const SORT_LABELS: Record<SortOrder, string> = {
   newest: "Newest first",
@@ -81,7 +88,9 @@ export function filterItems(items: GalleryItem[], filters: GalleryFilters, now =
   const earliest = earliestUnix(filters.date, now)
   return items.filter((item) => {
     if (item.modifiedUnix < earliest) return false
-    return filters.kind === "all" || item.edited === (filters.kind === "edited")
+    if (filters.kind === "all") return true
+    if (isVideo(item)) return filters.kind === "video"
+    return filters.kind === (item.edited ? "edited" : "captured")
   })
 }
 
@@ -164,6 +173,21 @@ export function timelineEntries(groups: GalleryGroup[], active?: GalleryGroup): 
     })
   }
   return entries
+}
+
+export function isVideo(item: GalleryItem) {
+  return item.durationMs !== null
+}
+
+/** Such as `0:07` or `1:02:45`. */
+export function formatDuration(ms: number) {
+  const seconds = Math.floor(ms / 1000)
+  const pad = (value: number) => String(value).padStart(2, "0")
+  const minutes = Math.floor(seconds / 60)
+  const rest = pad(seconds % 60)
+  return minutes < 60
+    ? `${minutes}:${rest}`
+    : `${Math.floor(minutes / 60)}:${pad(minutes % 60)}:${rest}`
 }
 
 export function dimensions(item: GalleryItem) {

@@ -209,6 +209,7 @@ function OverlayApp() {
   }
 
   const monitor = session.monitor
+  const video = session.kind === "screenVideo"
 
   function imagePoint(event: React.PointerEvent<HTMLCanvasElement>): Point {
     return roundPoint(toImage(viewRef.current, canvasPoint(event.currentTarget, event)))
@@ -229,7 +230,7 @@ function OverlayApp() {
         window.setTimeout(() => setStatus(null), 1600)
       }
     }).catch((error: unknown) => {
-      setSaveError(errorMessage(error, "Could not save the screenshot."))
+      setSaveError(errorMessage(error, "Could not use the selection."))
     })
   }
 
@@ -264,7 +265,7 @@ function OverlayApp() {
           const point = imagePoint(event)
           const snap = hitSnap(monitor.snapTargets, point.x, point.y)
           const rect = captureRect(monitor, normalize(drag.start, point), snap, viewRef.current.zoom)
-          const mode = event.button === 2 ? "rightCommitContinue" : "leftCommitExit"
+          const mode = event.button === 2 && !video ? "rightCommitContinue" : "leftCommitExit"
           commit(mode, rect)
         }}
         onContextMenu={(event) => event.preventDefault()}
@@ -281,7 +282,11 @@ function OverlayApp() {
       {session.showInstructions ? (
         <div className="pointer-events-none absolute bottom-8 left-1/2 w-[min(420px,90vw)] -translate-x-1/2 rounded-xl bg-black/70 p-4 text-sm text-white ring-1 ring-white/10">
           <p>Click a window or monitor · drag a region · scroll to zoom</p>
-          <p className="text-white/70">Left-click: save, copy, and close · Right-click: save and take another · Esc: cancel</p>
+          <p className="text-white/70">
+            {video
+              ? "Records after a short countdown · Esc: cancel"
+              : "Left-click: save, copy, and close · Right-click: save and take another · Esc: cancel"}
+          </p>
           {status ? <p className="mt-2 text-white/80">{status}</p> : null}
         </div>
       ) : null}
