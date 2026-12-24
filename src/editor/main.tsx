@@ -111,6 +111,9 @@ const SCALE_UNDO_WINDOW_MS = 800
 
 const REFERENCE_LONG_EDGE = 1920
 
+/** Free space around the image, both sides together. */
+const CANVAS_MARGIN = 48
+
 function newId(): string {
   return crypto.randomUUID()
 }
@@ -633,9 +636,9 @@ function EditorApp() {
     if (!base || !viewport || viewport.width <= 0 || viewport.height <= 0) {
       return null
     }
-    const pad = 32
-    const availW = Math.max(64, viewport.width - pad)
-    const availH = Math.max(64, viewport.height - pad)
+    // One pixel spare: the measured size is rounded, which could bring back a scrollbar.
+    const availW = Math.max(64, viewport.width - CANVAS_MARGIN - 1)
+    const availH = Math.max(64, viewport.height - CANVAS_MARGIN - 1)
     const fit = Math.min(availW / base.width, availH / base.height)
     return {
       fit,
@@ -1509,11 +1512,6 @@ function EditorApp() {
     )
   }
 
-  const contentWidth =
-    display && viewport ? Math.max(display.width + 48, viewport.width) : undefined
-  const contentHeight =
-    display && viewport ? Math.max(display.height + 48, viewport.height) : undefined
-
   return (
     <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground select-none">
       <EditorToolbar
@@ -1545,8 +1543,12 @@ function EditorApp() {
           }}
         >
           <div
-            className="flex items-center justify-center"
-            style={{ width: contentWidth, height: contentHeight }}
+            className="flex min-h-full min-w-full items-center justify-center"
+            style={
+              display
+                ? { width: display.width + CANVAS_MARGIN, height: display.height + CANVAS_MARGIN }
+                : undefined
+            }
           >
             <div
               className="relative shrink-0 shadow-[0_12px_40px_rgba(0,0,0,0.65)] ring-1 ring-white/10"
