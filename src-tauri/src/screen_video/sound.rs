@@ -255,9 +255,11 @@ impl Stream {
             {
                 let mut state = shared.state.lock();
                 if let Some(started) = state.started {
-                    let position = (!has(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR)).then(|| {
-                        (time as i64 - started) * i64::from(SAMPLE_RATE) / TICKS_PER_SECOND
-                    });
+                    let position = if has(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) {
+                        None
+                    } else {
+                        Some((time as i64 - started) * i64::from(SAMPLE_RATE) / TICKS_PER_SECOND)
+                    };
                     state.track.push(position, frames);
                 }
             }
