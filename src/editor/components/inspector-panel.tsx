@@ -45,6 +45,7 @@ import { Switch } from "@/components/ui/switch"
 import type { EditorUiSettings, Rect } from "@/lib/types"
 
 import { isArrowStraight } from "../geometry"
+import { useAltWheel } from "../hooks/use-alt-wheel"
 import {
   EDITOR_LIMITS,
   FONT_OPTIONS,
@@ -68,7 +69,7 @@ type InspectorPanelProps = {
   layers: Layer[]
   selectedLayer: Layer | null
   onSelectLayer: (id: string | null) => void
-  onUpdateSelectedLayer: (updater: (layer: Layer) => Layer, commit?: boolean) => void
+  onUpdateSelectedLayer: (updater: (layer: Layer) => Layer, undoKey?: string) => void
   onToggleLayerVisibility: (id: string) => void
   onMoveLayer: (id: string, delta: number) => void
   onDuplicateLayer: (id: string) => void
@@ -129,6 +130,12 @@ const SAVE_ACTIONS: (SaveOptions & { label: string; title: string; isDefault?: b
 
 function firstValue(value: number | readonly number[], fallback: number): number {
   return typeof value === "number" ? value : (value[0] ?? fallback)
+}
+
+/** Lets quick changes of one number (sliders, Alt+scroll) share an undo step. */
+function undoKeyFor(patch: Partial<Layer>): string | undefined {
+  const isNumeric = Object.values(patch).every((value) => typeof value === "number")
+  return isNumeric ? Object.keys(patch).join() : undefined
 }
 
 function formatBytes(bytes: number): string {
@@ -226,6 +233,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
             <div className="flex flex-col gap-3">
               <SliderRow
                 label="Viewport zoom"
+                isMain
+                wheelStep={10}
                 valueText={`${Math.round(zoom * 100)}%`}
                 min={10}
                 max={400}
@@ -280,7 +289,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
               settings={settings}
               onUpdateSettings={onUpdateSettings}
               onUpdateLayer={(patch) =>
-                onUpdateSelectedLayer((l) => (l.type === "text" ? { ...l, ...patch } : l))
+                onUpdateSelectedLayer(
+                  (l) => (l.type === "text" ? { ...l, ...patch } : l),
+                  undoKeyFor(patch),
+                )
               }
               onStartEditText={onStartEditText}
             />
@@ -292,7 +304,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
               settings={settings}
               onUpdateSettings={onUpdateSettings}
               onUpdateLayer={(patch) =>
-                onUpdateSelectedLayer((l) => (l.type === "arrow" ? { ...l, ...patch } : l))
+                onUpdateSelectedLayer(
+                  (l) => (l.type === "arrow" ? { ...l, ...patch } : l),
+                  undoKeyFor(patch),
+                )
               }
               onStraightenArrow={onStraightenArrow}
             />
@@ -304,7 +319,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
               settings={settings}
               onUpdateSettings={onUpdateSettings}
               onUpdateLayer={(patch) =>
-                onUpdateSelectedLayer((l) => (l.type === "border" ? { ...l, ...patch } : l))
+                onUpdateSelectedLayer(
+                  (l) => (l.type === "border" ? { ...l, ...patch } : l),
+                  undoKeyFor(patch),
+                )
               }
             />
           ) : null}
@@ -315,7 +333,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
               settings={settings}
               onUpdateSettings={onUpdateSettings}
               onUpdateLayer={(patch) =>
-                onUpdateSelectedLayer((l) => (l.type === "blur" ? { ...l, ...patch } : l))
+                onUpdateSelectedLayer(
+                  (l) => (l.type === "blur" ? { ...l, ...patch } : l),
+                  undoKeyFor(patch),
+                )
               }
             />
           ) : null}
@@ -326,7 +347,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
               settings={settings}
               onUpdateSettings={onUpdateSettings}
               onUpdateLayer={(patch) =>
-                onUpdateSelectedLayer((l) => (l.type === "highlight" ? { ...l, ...patch } : l))
+                onUpdateSelectedLayer(
+                  (l) => (l.type === "highlight" ? { ...l, ...patch } : l),
+                  undoKeyFor(patch),
+                )
               }
             />
           ) : null}
@@ -336,8 +360,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
               layer={selectedLayer?.type === "magnifier" ? selectedLayer : null}
               settings={settings}
               onUpdateSettings={onUpdateSettings}
-              onUpdateLayer={(updater) =>
-                onUpdateSelectedLayer((l) => (l.type === "magnifier" ? updater(l) : l))
+              onUpdateLayer={(updater, undoKey) =>
+                onUpdateSelectedLayer((l) => (l.type === "magnifier" ? updater(l) : l), undoKey)
               }
             />
           ) : null}
@@ -389,6 +413,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
             <div className="flex flex-col gap-3">
               <SliderRow
                 label="Export scale"
+                isMain
                 valueText={`${scale}%`}
                 min={10}
                 max={100}
@@ -715,6 +740,8 @@ function SliderRow({
   value,
   disabled,
   numericUnit,
+  isMain = false,
+  wheelStep = step,
   onChange,
 }: {
   label: string
@@ -725,10 +752,18 @@ function SliderRow({
   value: number
   disabled?: boolean
   numericUnit?: string
+  /** The tool's main slider, which Alt+scroll changes; one per inspector. */
+  isMain?: boolean
+  wheelStep?: number
   onChange: (value: number) => void
 }) {
+  useAltWheel({ enabled: isMain && !disabled, value, min, max, step: wheelStep, onChange })
+
   return (
-    <div className="flex flex-col gap-1.5">
+    <div
+      className="flex flex-col gap-1.5"
+      title={isMain ? "Hold Alt and scroll to adjust" : undefined}
+    >
       <div className="flex items-center justify-between gap-2 text-xs">
         <span className="font-medium text-muted-foreground">{label}</span>
         {numericUnit ? (
@@ -841,6 +876,7 @@ function TextInspector({
 
       <SliderRow
         label="Font size"
+        isMain
         valueText={`${Math.round(size)} px`}
         numericUnit="px"
         min={EDITOR_LIMITS.fontSizeMin}
@@ -996,6 +1032,7 @@ function ArrowInspector({
 
       <SliderRow
         label="Thickness"
+        isMain
         valueText={`${Math.round(thickness)} px`}
         numericUnit="px"
         min={EDITOR_LIMITS.thicknessMin}
@@ -1081,6 +1118,7 @@ function BorderInspector({
       />
       <SliderRow
         label="Thickness"
+        isMain
         valueText={`${Math.round(thickness)} px`}
         numericUnit="px"
         min={EDITOR_LIMITS.thicknessMin}
@@ -1134,6 +1172,7 @@ function BlurInspector({
     <div className="flex flex-col gap-3">
       <SliderRow
         label="Blur radius"
+        isMain
         valueText={`${Math.round(radius)} px`}
         numericUnit="px"
         min={EDITOR_LIMITS.blurRadiusMin}
@@ -1194,6 +1233,7 @@ function HighlightInspector({
     <div className="flex flex-col gap-3">
       <SliderRow
         label="Dim strength"
+        isMain
         valueText={`${settings.highlightDimPercent}%`}
         min={EDITOR_LIMITS.highlightDimMin}
         max={EDITOR_LIMITS.highlightDimMax}
@@ -1232,6 +1272,7 @@ function MagnifierInspector({
   onUpdateSettings: (patch: Partial<EditorUiSettings>) => void
   onUpdateLayer: (
     updater: (layer: Extract<Layer, { type: "magnifier" }>) => Extract<Layer, { type: "magnifier" }>,
+    undoKey?: string,
   ) => void
 }) {
   const shape: MagnifierShape = layer
@@ -1279,6 +1320,7 @@ function MagnifierInspector({
 
       <SliderRow
         label="Magnification"
+        isMain
         valueText={`${zoom.toFixed(1)}×`}
         min={EDITOR_LIMITS.magnifierZoomMin}
         max={EDITOR_LIMITS.magnifierZoomMax}
@@ -1298,7 +1340,7 @@ function MagnifierInspector({
                 zoom: rounded,
                 loupe: { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), width: w, height: h },
               }
-            })
+            }, "zoom")
           }
         }}
       />
@@ -1321,7 +1363,7 @@ function MagnifierInspector({
         value={Math.round(thickness)}
         onChange={(val) => {
           onUpdateSettings({ primaryThickness: val })
-          if (layer) onUpdateLayer((prev) => ({ ...prev, thickness: val }))
+          if (layer) onUpdateLayer((prev) => ({ ...prev, thickness: val }), "thickness")
         }}
       />
 

@@ -106,8 +106,8 @@ type EditorSnapshot = {
 
 const INITIAL_SNAPSHOT: EditorSnapshot = { layers: [], crop: null, scale: 100 }
 
-/** Scale changes closer together than this share one undo step (slider drags). */
-const SCALE_UNDO_WINDOW_MS = 800
+/** Changes of the same value closer together than this share one undo step (sliders, Alt+scroll). */
+const UNDO_WINDOW_MS = 800
 
 const REFERENCE_LONG_EDGE = 1920
 
@@ -261,8 +261,9 @@ function buildLayerFromDrag(
       }
     }
     case "arrow": {
-      const p0 = clampPointToImage(start, imageWidth, imageHeight)
-      const p1 = clampPointToImage(current, imageWidth, imageHeight)
+      // The head (end) points at the first click; dragging pulls out the tail (start).
+      const p0 = clampPointToImage(current, imageWidth, imageHeight)
+      const p1 = clampPointToImage(start, imageWidth, imageHeight)
       return {
         id: newId(),
         visible: true,
@@ -368,7 +369,7 @@ function EditorApp() {
   const interactionRef = useRef<PointerInteraction | null>(null)
   const snapshotRef = useRef(snapshot)
   const historyRef = useRef(history)
-  const lastScaleCommitRef = useRef(0)
+  const lastCommitRef = useRef<{ key: string; time: number } | null>(null)
   const savedSnapshotRef = useRef(INITIAL_SNAPSHOT)
   const pendingSettingsTimerRef = useRef<number | null>(null)
   const estimateGenRef = useRef(0)
@@ -455,27 +456,31 @@ function EditorApp() {
   )
 
   const commitChange = useCallback(
-    (patch: Partial<EditorSnapshot>, replaceLast = false) => {
+    (patch: Partial<EditorSnapshot>, undoKey?: string) => {
+      const now = performance.now()
+      const last = lastCommitRef.current
+      const replaceLast =
+        undoKey !== undefined && last?.key === undoKey && now - last.time < UNDO_WINDOW_MS
       const next = { ...snapshotRef.current, ...patch }
       const { entries, index } = historyRef.current
       const kept = entries.slice(0, replaceLast ? index : index + 1)
       historyRef.current = { entries: [...kept, next], index: kept.length }
-      lastScaleCommitRef.current = 0
+      lastCommitRef.current = undoKey === undefined ? null : { key: undoKey, time: now }
       setHistory(historyRef.current)
       showSnapshot(next)
     },
     [showSnapshot],
   )
 
-  const commitLayers = useCallback((next: Layer[]) => commitChange({ layers: next }), [commitChange])
+  const commitLayers = useCallback(
+    (next: Layer[], undoKey?: string) => commitChange({ layers: next }, undoKey),
+    [commitChange],
+  )
 
   const commitScale = useCallback(
     (next: number) => {
       if (next === snapshotRef.current.scale) return
-      const now = performance.now()
-      const last = lastScaleCommitRef.current
-      commitChange({ scale: next }, last > 0 && now - last < SCALE_UNDO_WINDOW_MS)
-      lastScaleCommitRef.current = now
+      commitChange({ scale: next }, "scale")
     },
     [commitChange],
   )
@@ -486,7 +491,7 @@ function EditorApp() {
       const target = entries[index + delta]
       if (!target) return
       historyRef.current = { entries, index: index + delta }
-      lastScaleCommitRef.current = 0
+      lastCommitRef.current = null
       setHistory(historyRef.current)
       showSnapshot(target)
       setEditingTextId(null)
@@ -564,18 +569,14 @@ function EditorApp() {
   )
 
   const updateSelectedLayer = useCallback(
-    (updater: (layer: Layer) => Layer, commit = true) => {
+    (updater: (layer: Layer) => Layer, undoKey?: string) => {
       if (!selectedId) return
       const next = snapshotRef.current.layers.map((layer) =>
         layer.id === selectedId ? updater(layer) : layer,
       )
-      if (commit) {
-        commitLayers(next)
-      } else {
-        previewChange({ layers: next })
-      }
+      commitLayers(next, undoKey === undefined ? undefined : `${selectedId}:${undoKey}`)
     },
-    [commitLayers, previewChange, selectedId],
+    [commitLayers, selectedId],
   )
 
   const straightenArrow = useCallback(
