@@ -27,7 +27,7 @@ The Store version is an MSIX package. Microsoft signs it after certification, so
 5. Capture real 16:9 screenshots at 1366×768 or larger of gallery, overlay, editor, Screen Video, Live Draw, and Live Cursor. Do not invent marketing screenshots. `branding/store/StoreLogo-300.png` is the 1:1 logo.
 6. Complete the age rating questionnaire and enter the privacy policy URL (`https://helvety.com/privacy`).
 
-The Store does not accept versions that start with 0, so the package's major version is one higher than the app's: 0.11.0 becomes 1.11.0.0, and 1.0.0 becomes 2.0.0.0. The app still shows its own version.
+The Store does not accept versions that start with 0, so the package's major version is one higher than the app's: 0.11.1 becomes 1.11.1.0, and 1.0.0 becomes 2.0.0.0. The app still shows its own version.
 
 The Store version turns off the in-app updater and uses a Windows startup task instead of the registry to start at sign-in. The task is on by default, and Windows keeps it off once the user turns it off in Task Manager or Settings. The package does not contain WebView2, which Windows 11 includes. Icons in `src-tauri/msix/Assets/` are generated with `npx @microsoft/winappcli manifest update-assets branding/helvety-mark.svg --manifest src-tauri/msix/Package.appxmanifest`.
 
