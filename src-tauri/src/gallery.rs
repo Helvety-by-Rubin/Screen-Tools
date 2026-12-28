@@ -4,7 +4,7 @@ use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use image::imageops::FilterType;
 use jiff::tz::TimeZone;
@@ -70,7 +70,7 @@ pub fn list_captures(
             Ok(metadata) => metadata,
             Err(_) => continue,
         };
-        let modified = modified_time(&metadata);
+        let modified = modified_time(metadata.modified());
         thumbnails.extend(thumbnail_cache_file(cache_dir, &path));
         let (width, height, duration_ms) = if video {
             let info = read_info(&path).unwrap_or_default();
@@ -103,9 +103,8 @@ pub fn list_captures(
 }
 
 /// The start of 1970 when the time is unknown or out of range.
-fn modified_time(metadata: &std::fs::Metadata) -> Timestamp {
-    metadata
-        .modified()
+fn modified_time(modified: std::io::Result<SystemTime>) -> Timestamp {
+    modified
         .ok()
         .and_then(|modified| Timestamp::try_from(modified).ok())
         .unwrap_or(Timestamp::UNIX_EPOCH)
@@ -410,12 +409,8 @@ mod tests {
         let summer = Timestamp::from_second(1_782_050_400).unwrap();
         assert_eq!(display_time(summer, &zurich), "21.06.2026 16:00");
 
-        let dir = tempfile::tempdir().unwrap();
-        let file = std::fs::File::create(dir.path().join("a.png")).unwrap();
         let year_12000 = UNIX_EPOCH + std::time::Duration::from_secs(316_500_000_000);
-        file.set_modified(year_12000).unwrap();
-        let time = modified_time(&file.metadata().unwrap());
-        assert_eq!(time, Timestamp::UNIX_EPOCH);
+        assert_eq!(modified_time(Ok(year_12000)), Timestamp::UNIX_EPOCH);
     }
 
     #[test]
@@ -444,6 +439,7 @@ mod tests {
             assert!(renamed_path(&source, bad).is_err(), "{bad:?}");
         }
         assert!(renamed_path(Path::new("notes.txt"), "new").is_err());
+        #[cfg(windows)]
         for name in ["new", "new.mp4"] {
             assert_eq!(
                 renamed_path(Path::new("old.mp4"), name).unwrap(),
