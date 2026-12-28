@@ -200,10 +200,14 @@ pub fn delete_captures(paths: &[String]) -> AppResult<DeleteOutcome> {
     #[cfg(windows)]
     let result = trash_windows(&existing);
     #[cfg(not(windows))]
-    let result = existing
-        .iter()
-        .map(std::fs::remove_file)
-        .fold(Ok(()), |all, one| all.and(one));
+    let result = {
+        // Tries every file and keeps the first error.
+        let mut first = Ok(());
+        for file in &existing {
+            first = first.and(std::fs::remove_file(file));
+        }
+        first
+    };
 
     let failed: Vec<String> = existing
         .iter()

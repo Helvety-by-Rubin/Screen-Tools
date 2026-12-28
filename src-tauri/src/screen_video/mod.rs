@@ -335,7 +335,7 @@ pub use session::ScreenVideo;
 
 #[cfg(not(windows))]
 #[derive(Default)]
-pub struct ScreenVideo;
+pub struct ScreenVideo {}
 
 #[cfg(not(windows))]
 pub fn is_on(_app: &AppHandle) -> bool {

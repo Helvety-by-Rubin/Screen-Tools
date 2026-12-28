@@ -46,7 +46,8 @@ jobs:
         run: cargo fmt --check
       - name: Clippy
         working-directory: src-tauri
-        run: cargo clippy --all-targets -- -D warnings
+        # Some code is used on Windows only, such as the global hotkeys.
+        run: cargo clippy --all-targets -- -D warnings ${{ runner.os != 'Windows' && '-A dead_code' || '' }}
       - name: Test
         working-directory: src-tauri
         run: cargo test
