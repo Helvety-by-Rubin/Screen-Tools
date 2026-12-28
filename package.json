@@ -1,7 +1,7 @@
 {
   "name": "helvety-screen-tools",
   "private": true,
-  "version": "0.11.1",
+  "version": "0.11.2",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
-    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist": "^6.0.1",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "class-variance-authority": "^0.7.1",
