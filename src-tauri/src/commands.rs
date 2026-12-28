@@ -7,8 +7,8 @@ use crate::gallery::{self, DeleteOutcome, GalleryItem};
 use crate::hotkeys::{HotkeyService, HotkeySessionKind, emit_session};
 use crate::overlay::{self, ActiveOverlay};
 use crate::settings::{
-    AppSettings, LiveDrawBrush, SettingsStore, ensure_save_folder_dir, resolve_save_folder,
-    verify_writable_dir,
+    AppSettings, EditorUiSettings, LiveDrawBrush, SettingsStore, ensure_save_folder_dir,
+    resolve_save_folder, verify_writable_dir,
 };
 use crate::updater::{UpdateState, UpdateStatus};
 
@@ -26,14 +26,7 @@ pub fn save_settings(
 ) -> AppResult<AppSettings> {
     let previous = store.get();
     let saved = store.replace(settings)?;
-    hotkeys.reload(&saved);
-    if saved.run_at_startup != previous.run_at_startup {
-        crate::autostart::apply(&app, saved.run_at_startup);
-    }
-    crate::live_cursor::apply_settings(&app, &saved);
-    if saved.save_folder_path != previous.save_folder_path {
-        gallery::emit_changed(&app);
-    }
+    apply_settings(&app, &hotkeys, &previous, &saved);
     Ok(saved)
 }
 
@@ -42,18 +35,28 @@ pub fn reset_settings(
     app: AppHandle,
     store: State<SettingsStore>,
     hotkeys: State<HotkeyService>,
-) -> AppResult<AppSettings> {
+) -> AppResult<()> {
     let previous = store.get();
     let saved = store.reset()?;
-    hotkeys.reload(&saved);
+    apply_settings(&app, &hotkeys, &previous, &saved);
+    let _ = app.emit("settings-changed", saved);
+    Ok(())
+}
+
+fn apply_settings(
+    app: &AppHandle,
+    hotkeys: &HotkeyService,
+    previous: &AppSettings,
+    saved: &AppSettings,
+) {
+    hotkeys.reload(saved);
     if saved.run_at_startup != previous.run_at_startup {
-        crate::autostart::apply(&app, saved.run_at_startup);
+        crate::autostart::apply(app, saved.run_at_startup);
     }
-    crate::live_cursor::apply_settings(&app, &saved);
+    crate::live_cursor::apply_settings(app, saved);
     if saved.save_folder_path != previous.save_folder_path {
-        gallery::emit_changed(&app);
+        gallery::emit_changed(app);
     }
-    Ok(saved)
 }
 
 // Native folder pickers block until the user responds; running on the main
@@ -92,17 +95,19 @@ pub fn get_save_folder(app: AppHandle, store: State<SettingsStore>) -> String {
 
 #[tauri::command(async)]
 pub fn list_captures(app: AppHandle, store: State<SettingsStore>) -> AppResult<Vec<GalleryItem>> {
-    gallery::list_captures(&app, &store)
+    gallery::list_captures(&app, &store, &cache_dir(&app)?)
 }
 
 #[tauri::command(async)]
 pub fn capture_thumbnail(app: AppHandle, path: String) -> AppResult<String> {
-    let cache_dir = app
-        .state::<std::sync::Mutex<crate::paths::AppPaths>>()
+    gallery::thumbnail_data_url(&path, &cache_dir(&app)?)
+}
+
+fn cache_dir(app: &AppHandle) -> AppResult<std::path::PathBuf> {
+    app.state::<std::sync::Mutex<crate::paths::AppPaths>>()
         .lock()
         .map(|paths| paths.cache_dir.clone())
-        .map_err(|_| crate::error::AppError::msg("App paths are unavailable."))?;
-    gallery::thumbnail_data_url(&path, &cache_dir)
+        .map_err(|_| crate::error::AppError::msg("App paths are unavailable."))
 }
 
 #[tauri::command(async)]
@@ -151,7 +156,7 @@ pub fn copy_image_file(path: String) -> AppResult<()> {
     crate::clipboard::copy_png_file(&path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn copy_text(text: String) -> AppResult<()> {
     crate::clipboard::copy_text(&text)
 }
@@ -189,7 +194,7 @@ pub fn start_session(app: AppHandle, kind: HotkeySessionKind, minimize_app: bool
     }
     if !emit_session(&app, kind) && minimize_app {
         // The main window shows why it failed.
-        crate::tray::show_main(&app);
+        crate::main_window::show(&app);
     }
     Ok(())
 }
@@ -262,7 +267,7 @@ pub fn recording_bootstrap(app: AppHandle) -> AppResult<overlay::RecordingOverla
     crate::screen_video::overlay_init(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn commit_selection(app: AppHandle, commit: SelectionCommit) -> AppResult<Option<String>> {
     capture::commit_selection(&app, commit)
 }
@@ -275,6 +280,18 @@ pub fn save_live_draw_brush(
 ) -> AppResult<()> {
     let saved = store.update(|settings| settings.set_live_draw_brush(brush))?;
     // The settings page saves whole snapshots, so it has to see the new values.
+    let _ = app.emit("settings-changed", saved);
+    Ok(())
+}
+
+/// Saves the tool defaults of the editor and leaves all other settings alone.
+#[tauri::command]
+pub fn save_editor_settings(
+    app: AppHandle,
+    store: State<SettingsStore>,
+    editor: EditorUiSettings,
+) -> AppResult<()> {
+    let saved = store.update(|settings| settings.editor = editor)?;
     let _ = app.emit("settings-changed", saved);
     Ok(())
 }

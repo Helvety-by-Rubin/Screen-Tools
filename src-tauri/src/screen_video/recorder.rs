@@ -19,6 +19,9 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_RATIONAL, DX
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
 use windows::Win32::Media::MediaFoundation::*;
+use windows::Win32::System::Power::{
+    ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+};
 use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
 };
@@ -43,6 +46,8 @@ const MAX_EDGE: f64 = 4096.0;
 const QUALITY: u32 = 70;
 const SECONDS_BETWEEN_KEY_FRAMES: u32 = 5;
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(3);
+/// Without a picture for this long, the computer was asleep or too busy to go on.
+const LONGEST_GAP: Duration = Duration::from_secs(5);
 /// 128 kbit/s, about 1 MB per minute.
 const SOUND_BYTES_PER_SECOND: u32 = 16_000;
 /// Sound is written this much later than the picture, since devices deliver it with a delay.
@@ -72,6 +77,24 @@ impl Drop for Platform {
             let _ = MFShutdown();
             RoUninitialize();
         }
+    }
+}
+
+/// Keeps the computer and its screen on, until dropped on the same thread.
+struct Awake;
+
+impl Awake {
+    fn start() -> Self {
+        unsafe {
+            SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
+        };
+        Self
+    }
+}
+
+impl Drop for Awake {
+    fn drop(&mut self) {
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
     }
 }
 
@@ -109,8 +132,9 @@ impl Recorder {
     }
 
     /// Records until `stop` returns true or the monitor changes, and completes the file. Returns
-    /// what the user should know about the sound.
-    pub fn record(mut self, mut stop: impl FnMut() -> bool) -> Result<Vec<String>> {
+    /// what the user should know about the sound, or about an early end.
+    pub fn record(mut self, stop: impl FnMut() -> bool) -> Result<Vec<String>> {
+        let _awake = Awake::start();
         let waiting_since = Instant::now();
         while !self.source.update() && !self.source.has_frame() {
             if waiting_since.elapsed() > FIRST_FRAME_TIMEOUT {
@@ -122,16 +146,46 @@ impl Recorder {
             std::thread::sleep(Duration::from_millis(5));
         }
 
+        let mut frames = 0;
+        let written = self.write_until(stop, &mut frames);
+        let mut problems = self.sound.problems();
+        match written {
+            Ok(true) => {}
+            Ok(false) => {
+                problems.push("It ended early because the computer was asleep or too busy.".into());
+            }
+            Err(error) if frames == 0 => return Err(error),
+            Err(error) => {
+                log::error!("The recording ended early: {error}");
+                problems.push(format!("It ended early: {}", error.message()));
+            }
+        }
+        self.writer.finish()?;
+        Ok(problems)
+    }
+
+    /// Writes picture and sound, and counts the frames of the picture. Returns false after
+    /// a gap that is too long.
+    fn write_until(
+        &mut self,
+        mut stop: impl FnMut() -> bool,
+        next_frame: &mut u64,
+    ) -> Result<bool> {
+        let longest_gap = LONGEST_GAP.as_secs() * u64::from(FRAMES_PER_SECOND);
         let started = Instant::now();
         self.sound.begin();
-        let mut next_frame = 0;
         let mut picture = None;
+        let mut gap = false;
         loop {
             let ending = stop() || self.source.has_ended();
             let changed = self.source.update();
             let frame =
                 started.elapsed().as_nanos() as u64 * u64::from(FRAMES_PER_SECOND) / 1_000_000_000;
-            if frame >= next_frame {
+            if frame > *next_frame + longest_gap {
+                gap = true;
+                break;
+            }
+            if frame >= *next_frame {
                 // Encoding the same picture again costs next to nothing.
                 let current = match picture.take() {
                     Some(same) if !changed => same,
@@ -139,7 +193,7 @@ impl Recorder {
                 };
                 self.writer.write(&current, frame)?;
                 picture = Some(current);
-                next_frame = frame + 1;
+                *next_frame = frame + 1;
                 self.write_sound(started.elapsed().saturating_sub(SOUND_DELAY))?;
             } else if changed {
                 picture = None;
@@ -147,20 +201,19 @@ impl Recorder {
             if ending {
                 break;
             }
-            let due =
-                Duration::from_nanos(next_frame * 1_000_000_000 / u64::from(FRAMES_PER_SECOND) + 1);
+            let due = Duration::from_nanos(
+                *next_frame * 1_000_000_000 / u64::from(FRAMES_PER_SECOND) + 1,
+            );
             std::thread::sleep(due.saturating_sub(started.elapsed()));
         }
         if !self.sound.is_empty() {
             std::thread::sleep(SOUND_TAIL);
             // As long as the picture.
             self.write_sound(Duration::from_nanos(
-                next_frame * 1_000_000_000 / u64::from(FRAMES_PER_SECOND),
+                *next_frame * 1_000_000_000 / u64::from(FRAMES_PER_SECOND),
             ))?;
         }
-        let problems = self.sound.problems();
-        self.writer.finish()?;
-        Ok(problems)
+        Ok(!gap)
     }
 
     /// Writes the sound up to a moment of the recording.

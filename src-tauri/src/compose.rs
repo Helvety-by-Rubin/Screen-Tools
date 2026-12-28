@@ -1,9 +1,9 @@
+use std::io::Cursor;
 use std::path::PathBuf;
 
 use base64::Engine;
 use serde::Serialize;
 
-use crate::capture::encode_png_public;
 use crate::error::{AppError, AppResult};
 
 #[derive(Debug, Clone, Serialize)]
@@ -22,17 +22,15 @@ pub struct ExportResult {
 }
 
 pub fn load_image_preview(path: &str) -> AppResult<ComposeResult> {
-    let image = image::open(path)?.to_rgba8();
-    let png_bytes = if path.to_ascii_lowercase().ends_with(".png") {
-        std::fs::read(path).or_else(|_| encode_png_public(&image))?
-    } else {
-        encode_png_public(&image)?
-    };
-    let encoded = base64::engine::general_purpose::STANDARD.encode(png_bytes);
+    let png = std::fs::read(path)?;
+    let (width, height) =
+        image::ImageReader::with_format(Cursor::new(&png), image::ImageFormat::Png)
+            .into_dimensions()?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(png);
     Ok(ComposeResult {
         preview_data_url: format!("data:image/png;base64,{encoded}"),
-        width: image.width(),
-        height: image.height(),
+        width,
+        height,
     })
 }
 
@@ -55,7 +53,7 @@ pub fn overwrite_source(source_path: &str, png: &[u8]) -> AppResult<PathBuf> {
     if !crate::gallery::is_png(&source) {
         return Err(AppError::msg("Only PNG images can be overridden."));
     }
-    crate::capture::save::replace_png(&source, png)?;
+    crate::portable::replace_file(&source, png)?;
     Ok(source)
 }
 

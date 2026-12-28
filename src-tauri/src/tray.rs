@@ -4,6 +4,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::error::AppResult;
 use crate::hotkeys::{HotkeySessionKind, emit_session};
+use crate::main_window;
 use crate::settings::SettingsStore;
 
 struct LiveCursorItem(MenuItem<tauri::Wry>);
@@ -100,7 +101,7 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" => show_main(app),
+            "open" => main_window::show(app),
             "screenshot" => start_session(app, HotkeySessionKind::Screenshot),
             "screen-video" => start_session(app, HotkeySessionKind::ScreenVideo),
             "live-draw" => start_session(app, HotkeySessionKind::LiveDraw),
@@ -116,7 +117,7 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
                 ..
             } = event
             {
-                show_main(tray.app_handle());
+                main_window::show(tray.app_handle());
             }
         })
         .build(app)?;
@@ -127,14 +128,6 @@ pub fn setup(app: &AppHandle) -> AppResult<()> {
 fn start_session(app: &AppHandle, kind: HotkeySessionKind) {
     let app = app.clone();
     std::thread::spawn(move || emit_session(&app, kind));
-}
-
-pub fn show_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
 }
 
 fn toggle_listeners(app: &AppHandle) {

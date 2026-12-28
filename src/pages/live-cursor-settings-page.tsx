@@ -30,7 +30,7 @@ import type { AppSettings, LiveCursorStyle } from "@/lib/types"
 
 type Props = {
   settings: AppSettings
-  onChange: (settings: AppSettings) => Promise<AppSettings>
+  onChange: (settings: AppSettings) => Promise<boolean>
 }
 
 const STYLE_LABELS: Record<LiveCursorStyle, string> = {
@@ -113,7 +113,7 @@ export function LiveCursorSettingsPage({ settings, onChange }: Props) {
                   }
                 }}
               >
-                <SelectTrigger className="w-64">
+                <SelectTrigger aria-label="Look" className="w-64">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -141,6 +141,7 @@ export function LiveCursorSettingsPage({ settings, onChange }: Props) {
               <Field>
                 <FieldLabel>{`Size (${settings.liveCursorSize}%)`}</FieldLabel>
                 <Slider
+                  aria-label="Size"
                   {...CURSOR_SIZE_RANGE}
                   value={[settings.liveCursorSize]}
                   onValueChange={(next) => {

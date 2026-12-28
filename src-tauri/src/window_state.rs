@@ -4,9 +4,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, Monitor, WebviewWindow, WindowEvent,
-};
+use tauri::{AppHandle, LogicalSize, Manager, Monitor, WebviewWindow, WindowEvent};
 
 use crate::error::AppResult;
 
@@ -25,8 +23,25 @@ static SAVE_GENERATION: AtomicU64 = AtomicU64::new(0);
 pub struct WindowGeometry {
     pub width: f64,
     pub height: f64,
+    /// Physical pixels on Windows and logical units elsewhere, which each platform uses for the
+    /// desktop as a whole. The size is always logical.
     pub x: f64,
     pub y: f64,
+}
+
+/// The scale between logical units and the units of a position.
+fn position_units(scale: f64) -> f64 {
+    if cfg!(windows) { scale } else { 1.0 }
+}
+
+#[cfg(windows)]
+fn screen_position(x: f64, y: f64) -> tauri::Position {
+    tauri::PhysicalPosition::new(x, y).into()
+}
+
+#[cfg(not(windows))]
+fn screen_position(x: f64, y: f64) -> tauri::Position {
+    tauri::LogicalPosition::new(x, y).into()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,14 +106,14 @@ impl WindowStateStore {
         let mut state = self.inner.lock();
         *state.get_mut(kind) = Some(geometry);
         let json = serde_json::to_string_pretty(&*state)?;
-        std::fs::write(&self.path, json)?;
+        crate::portable::replace_file(&self.path, json.as_bytes())?;
         Ok(())
     }
 }
 
 /// Geometry to use when opening a window: the saved one when it is still
 /// reachable, otherwise 75% of the monitor size capped to a comfortable maximum, centered.
-pub fn geometry_for(app: &AppHandle, kind: WindowKind) -> Option<WindowGeometry> {
+fn geometry_for(app: &AppHandle, kind: WindowKind) -> Option<WindowGeometry> {
     let saved = app
         .try_state::<WindowStateStore>()
         .and_then(|store| store.saved(kind))
@@ -110,15 +125,18 @@ pub fn geometry_for(app: &AppHandle, kind: WindowKind) -> Option<WindowGeometry>
 /// later moves and resizes.
 pub fn apply(window: &WebviewWindow, kind: WindowKind) -> AppResult<()> {
     if let Some(geometry) = geometry_for(window.app_handle(), kind) {
+        // Moving to a monitor with another DPI can make Windows rescale the window.
+        let position = screen_position(geometry.x, geometry.y);
+        window.set_position(position)?;
         window.set_size(LogicalSize::new(geometry.width, geometry.height))?;
-        window.set_position(LogicalPosition::new(geometry.x, geometry.y))?;
+        window.set_position(position)?;
     }
     watch(window, kind);
     Ok(())
 }
 
 /// Persists the window size and position after the user moves or resizes it.
-pub fn watch(window: &WebviewWindow, kind: WindowKind) {
+fn watch(window: &WebviewWindow, kind: WindowKind) {
     let app = window.app_handle().clone();
     let watched = window.clone();
     window.on_window_event(move |event| {
@@ -134,7 +152,7 @@ pub fn watch(window: &WebviewWindow, kind: WindowKind) {
         let scale = watched.scale_factor().unwrap_or(1.0);
         let scale = if scale > 0.0 { scale } else { 1.0 };
         let size = size.to_logical::<f64>(scale);
-        let position = position.to_logical::<f64>(scale);
+        let position = position.to_logical::<f64>(scale / position_units(scale));
         if size.width < 100.0 || size.height < 100.0 {
             return;
         }
@@ -168,13 +186,13 @@ fn schedule_save(app: AppHandle, kind: WindowKind, geometry: WindowGeometry) {
 }
 
 fn default_geometry(app: &AppHandle, kind: WindowKind) -> Option<WindowGeometry> {
-    let (x, y, width, height) = monitor_rect(app)?;
+    let (x, y, width, height, units) = monitor_rect(app)?;
     let (window_width, window_height) = compute_initial_size(width, height, kind);
     Some(WindowGeometry {
         width: window_width,
         height: window_height,
-        x: x + (width - window_width) / 2.0,
-        y: y + (height - window_height) / 2.0,
+        x: x + (width - window_width) / 2.0 * units,
+        y: y + (height - window_height) / 2.0 * units,
     })
 }
 
@@ -194,24 +212,27 @@ fn compute_initial_size(monitor_width: f64, monitor_height: f64, kind: WindowKin
     (width, height)
 }
 
-fn monitor_rect(app: &AppHandle) -> Option<(f64, f64, f64, f64)> {
+fn monitor_rect(app: &AppHandle) -> Option<(f64, f64, f64, f64, f64)> {
     let monitor = app
         .get_webview_window("main")
         .and_then(|window| window.current_monitor().ok().flatten())
         .or_else(|| app.primary_monitor().ok().flatten())?;
-    Some(monitor_logical_rect(&monitor))
+    Some(monitor_area(&monitor))
 }
 
-fn monitor_logical_rect(monitor: &Monitor) -> (f64, f64, f64, f64) {
+/// The position, the logical size, and the units of the position.
+fn monitor_area(monitor: &Monitor) -> (f64, f64, f64, f64, f64) {
     let scale = monitor.scale_factor();
     let scale = if scale > 0.0 { scale } else { 1.0 };
+    let units = position_units(scale);
     let position = monitor.position();
     let size = monitor.size();
     (
-        f64::from(position.x) / scale,
-        f64::from(position.y) / scale,
+        f64::from(position.x) * units / scale,
+        f64::from(position.y) * units / scale,
         f64::from(size.width) / scale,
         f64::from(size.height) / scale,
+        units,
     )
 }
 
@@ -230,9 +251,11 @@ fn is_reachable(app: &AppHandle, geometry: &WindowGeometry) -> bool {
         return false;
     };
     monitors.iter().any(|monitor| {
-        let (x, y, width, height) = monitor_logical_rect(monitor);
-        let overlap_x = (geometry.x + geometry.width).min(x + width) - geometry.x.max(x);
-        let overlap_y = (geometry.y + geometry.height).min(y + height) - geometry.y.max(y);
+        let (x, y, width, height, units) = monitor_area(monitor);
+        // From the corner of the monitor, in logical units.
+        let (left, top) = ((geometry.x - x) / units, (geometry.y - y) / units);
+        let overlap_x = (left + geometry.width).min(width) - left.max(0.0);
+        let overlap_y = (top + geometry.height).min(height) - top.max(0.0);
         overlap_x >= MIN_VISIBLE_OVERLAP && overlap_y >= MIN_VISIBLE_OVERLAP
     })
 }

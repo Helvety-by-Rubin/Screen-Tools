@@ -1,16 +1,18 @@
+use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
-use chrono::{DateTime, Local};
 use image::imageops::FilterType;
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::capture::{jpeg_bytes_public, jpeg_data_url_from_bytes};
+use crate::capture::{jpeg_bytes, jpeg_data_url_from_bytes};
 use crate::error::{AppError, AppResult};
 use crate::screen_video::mp4::read_info;
 use crate::settings::{SettingsStore, resolve_save_folder};
@@ -42,13 +44,18 @@ pub struct DeleteOutcome {
     pub error: Option<String>,
 }
 
-pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<GalleryItem>> {
+pub fn list_captures(
+    app: &AppHandle,
+    store: &SettingsStore,
+    cache_dir: &Path,
+) -> AppResult<Vec<GalleryItem>> {
     let folder = resolve_save_folder(app, &store.get());
     let mut items = Vec::new();
     if !folder.is_dir() {
         return Ok(items);
     }
-    let now = Local::now();
+    let now = ZonedDateTime::now();
+    let mut thumbnails = HashSet::new();
     let read_dir = match std::fs::read_dir(&folder) {
         Ok(dir) => dir,
         Err(_) => return Ok(items),
@@ -63,9 +70,8 @@ pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<Ga
             Ok(metadata) => metadata,
             Err(_) => continue,
         };
-        let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-        let datetime = DateTime::<Local>::from(modified);
-        let age = now.signed_duration_since(datetime);
+        let modified = modified_time(&metadata);
+        thumbnails.extend(thumbnail_cache_file(cache_dir, &path));
         let (width, height, duration_ms) = if video {
             let info = read_info(&path).unwrap_or_default();
             (info.width, info.height, Some(info.duration_ms))
@@ -79,9 +85,9 @@ pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<Ga
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default(),
-            modified_display: datetime.format("%d.%m.%Y %H:%M").to_string(),
-            relative_age: relative_age(age.num_seconds()),
-            modified_unix: datetime.timestamp(),
+            modified_display: display_time(modified, now.time_zone()),
+            relative_age: relative_age(now.timestamp().duration_since(modified).as_secs()),
+            modified_unix: modified.as_second(),
             size_bytes: metadata.len(),
             width,
             height,
@@ -92,7 +98,35 @@ pub fn list_captures(app: &AppHandle, store: &SettingsStore) -> AppResult<Vec<Ga
         });
     }
     items.sort_by_key(|item| std::cmp::Reverse(item.modified_unix));
+    prune_thumbnails(cache_dir, &thumbnails);
     Ok(items)
+}
+
+/// The start of 1970 when the time is unknown or out of range.
+fn modified_time(metadata: &std::fs::Metadata) -> Timestamp {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|modified| Timestamp::try_from(modified).ok())
+        .unwrap_or(Timestamp::UNIX_EPOCH)
+}
+
+fn display_time(time: Timestamp, zone: &TimeZone) -> String {
+    time.to_zoned_datetime(zone.clone())
+        .strftime("%d.%m.%Y %H:%M")
+        .to_string()
+}
+
+/// Removes the thumbnails of captures that were changed, renamed, or deleted.
+fn prune_thumbnails(cache_dir: &Path, keep: &HashSet<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(cache_dir.join("thumbs")) else {
+        return;
+    };
+    for path in entries.flatten().map(|entry| entry.path()) {
+        if has_extension(&path, "jpg") && !keep.contains(&path) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 pub fn thumbnail_data_url(path: &str, cache_dir: &Path) -> AppResult<String> {
@@ -118,7 +152,7 @@ pub fn thumbnail_data_url(path: &str, cache_dir: &Path) -> AppResult<String> {
     } else {
         image
     };
-    let bytes = jpeg_bytes_public(&resized, 70)?;
+    let bytes = jpeg_bytes(&resized, 70)?;
 
     let parent = cache_file
         .as_ref()
@@ -363,6 +397,33 @@ mod tests {
         let broken = dir.path().join("b.png");
         std::fs::write(&broken, [0u8; 40]).unwrap();
         assert_eq!(png_dimensions(&broken), None);
+    }
+
+    #[test]
+    fn times_are_local_and_any_file_time_is_accepted() {
+        assert!(TimeZone::try_system().is_ok());
+        let zurich = TimeZone::get("Europe/Zurich").unwrap();
+        let summer = Timestamp::from_second(1_782_050_400).unwrap();
+        assert_eq!(display_time(summer, &zurich), "21.06.2026 16:00");
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = std::fs::File::create(dir.path().join("a.png")).unwrap();
+        let year_12000 = UNIX_EPOCH + std::time::Duration::from_secs(316_500_000_000);
+        file.set_modified(year_12000).unwrap();
+        let time = modified_time(&file.metadata().unwrap());
+        assert_eq!(time, Timestamp::UNIX_EPOCH);
+    }
+
+    #[test]
+    fn pruning_keeps_only_current_thumbnails() {
+        let dir = tempfile::tempdir().unwrap();
+        let thumbs = dir.path().join("thumbs");
+        std::fs::create_dir(&thumbs).unwrap();
+        let (current, old) = (thumbs.join("a.jpg"), thumbs.join("b.jpg"));
+        std::fs::write(&current, "").unwrap();
+        std::fs::write(&old, "").unwrap();
+        prune_thumbnails(dir.path(), &HashSet::from([current.clone()]));
+        assert!(current.exists() && !old.exists());
     }
 
     #[test]

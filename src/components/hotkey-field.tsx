@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useEffectEvent, useState } from "react"
 import { listen } from "@tauri-apps/api/event"
 
 import { Button } from "@/components/ui/button"
@@ -16,11 +16,13 @@ type Props = {
 
 export function HotkeyField({ label, description, value, onChange }: Props) {
   const [listening, setListening] = useState(false)
-  const [draft, setDraft] = useState(value)
+  /** The keys pressed so far. */
+  const [draft, setDraft] = useState<HotkeySettings | null>(null)
 
-  useEffect(() => {
-    setDraft(value)
-  }, [value])
+  const complete = useEffectEvent((hotkey: HotkeySettings) => {
+    onChange(hotkey)
+    setListening(false)
+  })
 
   useEffect(() => {
     if (!listening) {
@@ -30,29 +32,26 @@ export function HotkeyField({ label, description, value, onChange }: Props) {
       setDraft(event.payload)
     })
     const unlistenDone = listen<HotkeySettings>("hotkey-listen-complete", (event) => {
-      setDraft(event.payload)
-      onChange(event.payload)
-      setListening(false)
+      complete(event.payload)
     })
-    const unlistenCancel = listen("hotkey-listen-cancelled", () => {
-      setListening(false)
-      setDraft(value)
-    })
+    const stop = () => setListening(false)
+    const unlistenCancel = listen("hotkey-listen-cancelled", stop)
+    window.addEventListener("blur", stop)
     return () => {
+      window.removeEventListener("blur", stop)
       void unlistenStep.then((fn) => fn())
       void unlistenDone.then((fn) => fn())
       void unlistenCancel.then((fn) => fn())
       void cancelHotkeyListen()
     }
-  }, [listening, onChange, value])
+  }, [listening])
 
   async function toggleListen() {
     if (listening) {
-      await cancelHotkeyListen()
       setListening(false)
-      setDraft(value)
       return
     }
+    setDraft(null)
     await startHotkeyListen()
     setListening(true)
   }
@@ -66,7 +65,7 @@ export function HotkeyField({ label, description, value, onChange }: Props) {
       <FieldContent>
         <div className="flex items-center gap-2">
           <div className="rounded-lg bg-muted px-2.5 py-1.5 font-mono text-sm">
-            {draft.display}
+            {(listening && draft ? draft : value).display}
           </div>
           <Button
             variant={listening ? "secondary" : "outline"}

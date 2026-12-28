@@ -239,27 +239,25 @@ pub fn close_recording_overlay(app: &AppHandle) {
 pub fn open_editor_window(app: &AppHandle, path: &str) -> AppResult<()> {
     let label = editor_label(path);
     if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.unminimize();
         let _ = existing.set_focus();
         return Ok(());
     }
     let encoded = urlencoding_lite(path);
-    let mut builder = WebviewWindowBuilder::new(
+    let window = WebviewWindowBuilder::new(
         app,
         &label,
         WebviewUrl::App(format!("editor.html?path={encoded}").into()),
     )
     .title("Editor — Screen Tools")
     .min_inner_size(960.0, 620.0)
-    .visible(false);
-    if let Some(geometry) = window_state::geometry_for(app, WindowKind::Editor) {
-        builder = builder
-            .inner_size(geometry.width, geometry.height)
-            .position(geometry.x, geometry.y);
+    .visible(false)
+    .build()?;
+    if let Err(error) = window_state::apply(&window, WindowKind::Editor) {
+        log::warn!("Failed to apply editor window geometry: {error}");
     }
-    let window = builder.build()?;
     let _ = window.show();
     let _ = window.set_focus();
-    window_state::watch(&window, WindowKind::Editor);
     Ok(())
 }
 

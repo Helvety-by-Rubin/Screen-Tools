@@ -61,7 +61,7 @@ export function WelcomeTour({
   onClose,
 }: {
   settings: AppSettings
-  onChange: (settings: AppSettings) => Promise<AppSettings>
+  onChange: (settings: AppSettings) => Promise<boolean>
   onClose: () => void
 }) {
   const [index, setIndex] = useState(0)
@@ -309,16 +309,8 @@ function DoneStep({
   onChange,
 }: {
   settings: AppSettings
-  onChange: (settings: AppSettings) => Promise<AppSettings>
+  onChange: (settings: AppSettings) => Promise<boolean>
 }) {
-  async function setRunAtStartup(runAtStartup: boolean) {
-    try {
-      await onChange({ ...settings, runAtStartup })
-    } catch (error: unknown) {
-      toast.error(errorMessage(error, "Could not save the setting"))
-    }
-  }
-
   return (
     <>
       <div className="flex flex-col gap-1.5 pt-4 pr-8">
@@ -333,7 +325,7 @@ function DoneStep({
         <Switch
           id="tour-startup"
           checked={settings.runAtStartup}
-          onCheckedChange={(checked) => void setRunAtStartup(checked)}
+          onCheckedChange={(runAtStartup) => void onChange({ ...settings, runAtStartup })}
         />
       </Field>
       <dl className="flex flex-col gap-4">

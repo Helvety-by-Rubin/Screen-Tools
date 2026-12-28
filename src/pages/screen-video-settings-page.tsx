@@ -20,7 +20,7 @@ import type { AppSettings } from "@/lib/types"
 
 type Props = {
   settings: AppSettings
-  onChange: (settings: AppSettings) => Promise<AppSettings>
+  onChange: (settings: AppSettings) => Promise<boolean>
 }
 
 export function ScreenVideoSettingsPage({ settings, onChange }: Props) {

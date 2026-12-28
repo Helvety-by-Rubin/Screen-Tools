@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use chrono::Local;
+use jiff::ZonedDateTime;
 use log::{LevelFilter, Log, Metadata, Record};
 
 struct FileLogger {
@@ -22,7 +22,7 @@ impl Log for FileLogger {
         }
         let line = format!(
             "{} [{}] {}\n",
-            Local::now().format("%Y-%m-%d %H:%M:%S"),
+            ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S"),
             record.level(),
             record.args()
         );
@@ -51,6 +51,9 @@ pub fn init(log_file: PathBuf) {
             let _ = log::set_logger(logger);
             log::set_max_level(LevelFilter::Info);
             log::info!("Screen Tools starting.");
+            if let Err(error) = jiff::tz::TimeZone::try_system() {
+                log::warn!("The time zone is unknown ({error}); times are in UTC.");
+            }
         }
         Err(error) => {
             eprintln!("Failed to open log file {}: {error}", log_file.display());

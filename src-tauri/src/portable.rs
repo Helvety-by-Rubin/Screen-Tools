@@ -26,3 +26,14 @@ pub fn ensure_dir(path: &Path) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+/// Writes through a temporary file, so a failed write keeps an existing file intact.
+pub fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(".tmp");
+    let result = std::fs::write(&temp, bytes).and_then(|()| std::fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}

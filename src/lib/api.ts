@@ -4,6 +4,7 @@ import type {
   AppSettings,
   ComposeResult,
   DeleteOutcome,
+  EditorUiSettings,
   GalleryItem,
   LiveDrawBrush,
   RecordingInit,
@@ -21,7 +22,7 @@ export function saveSettings(settings: AppSettings) {
 }
 
 export function resetSettings() {
-  return invoke<AppSettings>("reset_settings")
+  return invoke<void>("reset_settings")
 }
 
 export function pickSaveFolder() {
@@ -141,6 +142,10 @@ export function commitSelection(commit: {
 
 export function saveLiveDrawBrush(brush: LiveDrawBrush) {
   return invoke<void>("save_live_draw_brush", { brush })
+}
+
+export function saveEditorSettings(editor: EditorUiSettings) {
+  return invoke<void>("save_editor_settings", { editor })
 }
 
 export function endLiveDraw() {

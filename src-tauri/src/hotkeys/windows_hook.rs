@@ -32,9 +32,6 @@ struct HookShared {
     runtime: Arc<Mutex<HotkeyRuntime>>,
 }
 
-unsafe impl Send for HookShared {}
-unsafe impl Sync for HookShared {}
-
 static SHARED: Mutex<Option<Arc<HookShared>>> = Mutex::new(None);
 
 pub struct WindowsHook {

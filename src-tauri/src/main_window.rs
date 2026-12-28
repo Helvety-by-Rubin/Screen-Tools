@@ -1,6 +1,59 @@
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
+use crate::settings::SettingsStore;
+use crate::window_state::{self, WindowKind};
+
+/// Places the window and keeps the app in the tray when it is closed, if that is turned on.
+pub fn set_up(window: &WebviewWindow) {
+    if let Err(error) = window_state::apply(window, WindowKind::Main) {
+        log::warn!("Failed to apply main window geometry: {error}");
+    }
+    let closing = window.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event
+            && closing
+                .state::<SettingsStore>()
+                .get()
+                .minimize_to_tray_on_close
+        {
+            api.prevent_close();
+            let _ = closing.hide();
+        }
+    });
+}
+
+pub fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        bring_to_front(&window);
+        return;
+    }
+    // It was closed while an editor stayed open. Creating a window waits on the main thread.
+    let app = app.clone();
+    std::thread::spawn(move || match reopen(&app) {
+        Ok(window) => bring_to_front(&window),
+        Err(error) => log::warn!("Could not reopen the main window: {error}"),
+    });
+}
+
+fn reopen(app: &AppHandle) -> AppResult<WebviewWindow> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == "main")
+        .ok_or_else(|| AppError::msg("The main window is not configured."))?;
+    let window = WebviewWindowBuilder::from_config(app, config)?.build()?;
+    set_up(&window);
+    Ok(window)
+}
+
+fn bring_to_front(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
 
 /// Minimizes the main window and returns once it is off the screen, so a capture taken right
 /// afterwards does not contain it.

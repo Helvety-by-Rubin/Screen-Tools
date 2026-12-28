@@ -41,7 +41,7 @@ pub fn run() {
         // seeing keys while one of our own windows is focused, so turn it off.
         .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tray::show_main(app);
+            main_window::show(app);
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -80,6 +80,7 @@ pub fn run() {
             commands::recording_bootstrap,
             commands::commit_selection,
             commands::save_live_draw_brush,
+            commands::save_editor_settings,
             commands::end_live_draw,
             commands::load_editor_image,
             commands::allow_video_playback,
@@ -95,7 +96,7 @@ pub fn run() {
             let handle = app.handle().clone();
             let paths = AppPaths::resolve(&handle)?;
             logging::init(paths.log_file());
-            let store = SettingsStore::load(&paths)?;
+            let store = SettingsStore::load(&paths);
             let just_updated = updater::take_show_marker(&paths);
             let window_state = window_state::WindowStateStore::load(paths.window_state_file());
             app.manage(store);
@@ -110,29 +111,13 @@ pub fn run() {
             live_cursor::recover(app.handle());
 
             if let Some(window) = app.get_webview_window("main") {
-                if let Err(error) = window_state::apply(&window, window_state::WindowKind::Main) {
-                    log::warn!("Failed to apply main window geometry: {error}");
-                }
+                main_window::set_up(&window);
                 if autostart::launched_at_startup() && !just_updated {
                     let _ = window.hide();
                 } else {
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
-                let handle_for_close = handle.clone();
-                window.on_window_event(move |event| {
-                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                        let minimize = handle_for_close
-                            .try_state::<SettingsStore>()
-                            .is_some_and(|store| store.get().minimize_to_tray_on_close);
-                        if minimize {
-                            api.prevent_close();
-                            if let Some(window) = handle_for_close.get_webview_window("main") {
-                                let _ = window.hide();
-                            }
-                        }
-                    }
-                });
             }
 
             tray::setup(app.handle())?;
@@ -148,6 +133,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 screen_video::shut_down(app);
                 live_cursor::shut_down(app);
+                clipboard::shut_down();
             }
         });
 }

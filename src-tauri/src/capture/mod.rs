@@ -46,12 +46,15 @@ pub struct FreezeSession {
 
 pub struct CaptureState {
     pub freeze: Mutex<Option<FreezeSession>>,
+    /// Held while a selection is saved or canceled, so they happen one after the other.
+    committing: Mutex<()>,
 }
 
 impl CaptureState {
     pub fn new() -> Self {
         Self {
             freeze: Mutex::new(None),
+            committing: Mutex::new(()),
         }
     }
 }
@@ -157,6 +160,8 @@ fn open_selection_session(app: &AppHandle, kind: HotkeySessionKind) -> AppResult
 }
 
 pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<Option<String>> {
+    let capture_state = app.state::<CaptureState>();
+    let _committing = capture_state.committing.lock();
     if matches!(commit.mode, SelectionCommitMode::Cancel) {
         // A late cancel from another monitor must not end the recording that follows.
         if !crate::screen_video::is_on(app) {
@@ -168,7 +173,6 @@ pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<O
     let settings = app.state::<SettingsStore>().get();
     let folder = resolve_save_folder(app, &settings);
     ensure_save_folder_dir(&folder)?;
-    let capture_state = app.state::<CaptureState>();
     let freeze = capture_state.freeze.lock();
     let session = freeze
         .as_ref()
@@ -225,12 +229,12 @@ pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<O
     let mut copy_failed = false;
     if matches!(commit.mode, SelectionCommitMode::LeftCommitExit) {
         // The file is already saved, so a busy clipboard must not keep the overlay open.
-        if let Err(error) = crate::clipboard::copy_png(&png) {
+        if let Err(error) = crate::clipboard::copy_image(processed) {
             log::warn!("Could not copy the screenshot: {error}");
             copy_failed = true;
         }
         end_capture_session(app);
-        restore_main_if_hidden(app);
+        crate::main_window::show(app);
     }
 
     let _ = app.emit("gallery-changed", path.clone());
@@ -243,14 +247,6 @@ pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<O
     };
     notice.show(app);
     Ok(Some(path.to_string_lossy().into_owned()))
-}
-
-fn restore_main_if_hidden(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
 }
 
 fn capture_all_monitors() -> AppResult<Vec<MonitorFrame>> {
@@ -337,7 +333,7 @@ fn crop_image(image: &RgbaImage, crop: &Rect) -> RgbaImage {
     out
 }
 
-fn jpeg_bytes(image: &RgbaImage, quality: u8) -> AppResult<Vec<u8>> {
+pub fn jpeg_bytes(image: &RgbaImage, quality: u8) -> AppResult<Vec<u8>> {
     let rgb = image::DynamicImage::ImageRgba8(image.clone()).to_rgb8();
     let mut buffer = Cursor::new(Vec::new());
     let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buffer, quality);
@@ -362,14 +358,6 @@ fn encode_png(image: &RgbaImage) -> AppResult<Vec<u8>> {
     let mut buffer = Cursor::new(Vec::new());
     image.write_to(&mut buffer, image::ImageFormat::Png)?;
     Ok(buffer.into_inner())
-}
-
-pub fn jpeg_bytes_public(image: &RgbaImage, quality: u8) -> AppResult<Vec<u8>> {
-    jpeg_bytes(image, quality)
-}
-
-pub fn encode_png_public(image: &RgbaImage) -> AppResult<Vec<u8>> {
-    encode_png(image)
 }
 
 fn monitor_bounds(monitor: &Monitor) -> AppResult<Rect> {

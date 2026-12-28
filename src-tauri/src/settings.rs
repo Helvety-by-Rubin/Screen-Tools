@@ -356,77 +356,69 @@ pub struct SettingsStore {
 }
 
 impl SettingsStore {
-    pub fn load(paths: &AppPaths) -> AppResult<Self> {
+    pub fn load(paths: &AppPaths) -> Self {
         let path = paths.settings_file();
-        let (settings, migrated) = if path.exists() {
-            let raw = std::fs::read_to_string(&path)?;
-            match serde_json::from_str::<AppSettings>(&raw) {
-                Ok(mut settings) => {
-                    let migrated = migrate_settings(&mut settings);
-                    (settings, migrated)
-                }
-                Err(error) => {
-                    log::warn!("Settings JSON could not be parsed ({error}); using defaults.");
-                    (AppSettings::default(), false)
-                }
+        let (settings, changed) = match read_settings(&path) {
+            Ok(Some(mut settings)) => {
+                let migrated = migrate_settings(&mut settings);
+                (settings, migrated)
             }
-        } else {
-            let defaults = AppSettings::default();
-            let json = serde_json::to_string_pretty(&defaults)?;
-            std::fs::write(&path, json)?;
-            (defaults, false)
+            Ok(None) => (AppSettings::default(), true),
+            Err(error) => {
+                log::warn!("Settings could not be read ({error}); using defaults.");
+                if let Err(error) = std::fs::rename(&path, path.with_extension("json.bak")) {
+                    log::warn!("Could not keep the old settings: {error}");
+                }
+                (AppSettings::default(), false)
+            }
         };
-        if migrated {
-            match serde_json::to_string_pretty(&settings) {
-                Ok(json) => {
-                    if let Err(error) = std::fs::write(&path, json) {
-                        log::warn!("Failed to persist migrated settings: {error}");
-                    }
-                }
-                Err(error) => log::warn!("Failed to serialize migrated settings: {error}"),
-            }
+        if changed && let Err(error) = write_settings(&path, &settings) {
+            log::warn!("Failed to persist settings: {error}");
         }
-        Ok(Self {
+        Self {
             path,
             inner: RwLock::new(settings),
-        })
+        }
     }
 
     pub fn get(&self) -> AppSettings {
         self.inner.read().clone()
     }
 
-    pub fn replace(&self, mut settings: AppSettings) -> AppResult<AppSettings> {
-        normalize_save_folder_path(&mut settings);
-        validate_settings(&settings)?;
-        {
-            *self.inner.write() = settings.clone();
-        }
-        self.persist()?;
-        Ok(settings)
+    pub fn replace(&self, settings: AppSettings) -> AppResult<AppSettings> {
+        self.update(|current| *current = settings)
     }
 
+    /// Changes nothing when the result is not valid or cannot be saved.
     pub fn update(&self, mutate: impl FnOnce(&mut AppSettings)) -> AppResult<AppSettings> {
-        let snapshot = {
-            let mut guard = self.inner.write();
-            mutate(&mut guard);
-            normalize_save_folder_path(&mut guard);
-            validate_settings(&guard)?;
-            guard.clone()
-        };
-        self.persist()?;
-        Ok(snapshot)
+        let mut current = self.inner.write();
+        let mut next = current.clone();
+        mutate(&mut next);
+        normalize_save_folder_path(&mut next);
+        validate_settings(&next)?;
+        write_settings(&self.path, &next)?;
+        *current = next.clone();
+        Ok(next)
     }
 
     pub fn reset(&self) -> AppResult<AppSettings> {
         self.replace(AppSettings::default())
     }
+}
 
-    fn persist(&self) -> AppResult<()> {
-        let json = serde_json::to_string_pretty(&*self.inner.read())?;
-        std::fs::write(&self.path, json)?;
-        Ok(())
+/// Nothing when there is no file yet.
+fn read_settings(path: &Path) -> AppResult<Option<AppSettings>> {
+    match std::fs::read(path) {
+        Ok(json) => Ok(Some(serde_json::from_slice(&json)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
     }
+}
+
+fn write_settings(path: &Path, settings: &AppSettings) -> AppResult<()> {
+    let json = serde_json::to_string_pretty(settings)?;
+    crate::portable::replace_file(path, json.as_bytes())?;
+    Ok(())
 }
 
 /// Returns the configured save folder path, or the OS-appropriate default if
@@ -598,6 +590,60 @@ fn validate_hotkey(hotkey: &HotkeySettings, label: &str) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn paths_in(dir: &Path) -> AppPaths {
+        AppPaths {
+            config_dir: dir.to_path_buf(),
+            log_dir: dir.to_path_buf(),
+            cache_dir: dir.to_path_buf(),
+        }
+    }
+
+    #[test]
+    fn saved_settings_replace_the_file_and_leave_no_other() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = paths_in(dir.path());
+        let store = SettingsStore::load(&paths);
+        let saved = store
+            .update(|settings| settings.screen_video_microphone = true)
+            .expect("saved");
+        assert_eq!(store.get(), saved);
+        assert_eq!(SettingsStore::load(&paths).get(), saved);
+        assert_eq!(std::fs::read_dir(dir.path()).expect("read_dir").count(), 1);
+    }
+
+    #[test]
+    fn unreadable_settings_are_kept_as_a_backup() {
+        for broken in [b"{\"saveFolder".as_slice(), b"\xff\xfe"] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let paths = paths_in(dir.path());
+            std::fs::write(paths.settings_file(), broken).expect("write");
+            let store = SettingsStore::load(&paths);
+            assert_eq!(store.get(), AppSettings::default());
+            store.update(|_| ()).expect("saved");
+            let backup = dir.path().join("settings.json.bak");
+            assert_eq!(std::fs::read(backup).expect("backup"), broken);
+        }
+    }
+
+    #[test]
+    fn failed_updates_change_nothing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = paths_in(dir.path());
+        let store = SettingsStore::load(&paths);
+        let before = store.get();
+        let invalid = |settings: &mut AppSettings| settings.live_cursor_size = 0;
+        assert!(store.update(invalid).is_err());
+        assert_eq!(store.get(), before);
+        assert_eq!(SettingsStore::load(&paths).get(), before);
+
+        // A folder in the way of the temporary file makes the write fail.
+        std::fs::create_dir(dir.path().join("settings.json.tmp")).expect("create_dir");
+        let valid = |settings: &mut AppSettings| settings.run_at_startup = false;
+        assert!(store.update(valid).is_err());
+        assert_eq!(store.get(), before);
+        assert_eq!(SettingsStore::load(&paths).get(), before);
+    }
 
     #[test]
     fn older_settings_files_keep_their_values() {

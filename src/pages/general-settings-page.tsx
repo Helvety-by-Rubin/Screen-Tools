@@ -21,12 +21,12 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@/components/ui/toggle-group"
-import { isStoreInstall, resetSettings } from "@/lib/api"
+import { errorMessage, isStoreInstall, resetSettings } from "@/lib/api"
 import type { AppSettings, ScreenshotBorderIntensity } from "@/lib/types"
 
 type Props = {
   settings: AppSettings
-  onChange: (settings: AppSettings) => Promise<AppSettings>
+  onChange: (settings: AppSettings) => Promise<boolean>
   onStartTour: () => void
 }
 
@@ -42,9 +42,12 @@ export function GeneralSettingsPage({ settings, onChange, onStartTour }: Props) 
   }
 
   async function onReset() {
-    const next = await resetSettings()
-    await onChange(next)
-    toast.success("Settings restored to defaults")
+    try {
+      await resetSettings()
+      toast.success("Settings restored to defaults")
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, "Could not reset the settings"))
+    }
   }
 
   return (

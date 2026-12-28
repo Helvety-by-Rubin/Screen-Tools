@@ -20,9 +20,9 @@ import {
   getSettings,
   loadEditorImage,
   saveEditorExport,
-  saveSettings,
+  saveEditorSettings,
 } from "@/lib/api"
-import type { AppSettings, EditorUiSettings, Rect } from "@/lib/types"
+import type { EditorUiSettings, Rect } from "@/lib/types"
 import "@/index.css"
 
 import { EditorToolbar } from "./components/editor-toolbar"
@@ -333,7 +333,7 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
 function EditorApp() {
   const path = new URLSearchParams(window.location.search).get("path") ?? ""
 
-  const [appSettings, setAppSettings] = useState<AppSettings | null>(null)
+  const [editorSettings, setEditorSettings] = useState<EditorUiSettings | null>(null)
   const [base, setBase] = useState<BaseImage | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -371,10 +371,16 @@ function EditorApp() {
   const historyRef = useRef(history)
   const lastCommitRef = useRef<{ key: string; time: number } | null>(null)
   const savedSnapshotRef = useRef(INITIAL_SNAPSHOT)
+  const editorSettingsRef = useRef(editorSettings)
   const pendingSettingsTimerRef = useRef<number | null>(null)
+  /** Space presses the focused control instead of panning when the keyboard got there. */
+  const keyboardFocusRef = useRef(false)
   const estimateGenRef = useRef(0)
 
-  const editorSettings = appSettings?.editor ?? null
+  const showEditorSettings = useCallback((next: EditorUiSettings) => {
+    editorSettingsRef.current = next
+    setEditorSettings(next)
+  }, [])
 
   // ---------------------------------------------------------------------------
   // Load settings and lossless PNG source image
@@ -383,9 +389,9 @@ function EditorApp() {
   useEffect(() => {
     document.documentElement.classList.add("dark")
     void getSettings()
-      .then(setAppSettings)
+      .then((settings) => showEditorSettings(settings.editor))
       .catch((error: unknown) => {
-        toast.error(error instanceof Error ? error.message : "Could not load settings")
+        toast.error(errorMessage(error, "Could not load settings"))
       })
 
     if (!path) {
@@ -414,31 +420,37 @@ function EditorApp() {
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setLoadError(error instanceof Error ? error.message : "Could not open image.")
+          setLoadError(errorMessage(error, "Could not open image."))
         }
       })
 
     return () => {
       cancelled = true
     }
-  }, [path])
+  }, [path, showEditorSettings])
+
+  /** Saves the tool settings now if a change is still waiting. */
+  const flushEditorSettings = useCallback(async () => {
+    if (pendingSettingsTimerRef.current === null || !editorSettingsRef.current) return
+    window.clearTimeout(pendingSettingsTimerRef.current)
+    pendingSettingsTimerRef.current = null
+    await saveEditorSettings(editorSettingsRef.current).catch(() => {
+      // Non-fatal: keep editor responsive even if disk write fails
+    })
+  }, [])
 
   // Debounced settings persistence
-  const updateEditorSettings = useCallback((patch: Partial<EditorUiSettings>) => {
-    setAppSettings((prev) => {
-      if (!prev) return prev
-      const next: AppSettings = { ...prev, editor: { ...prev.editor, ...patch } }
+  const updateEditorSettings = useCallback(
+    (patch: Partial<EditorUiSettings>) => {
+      if (!editorSettingsRef.current) return
+      showEditorSettings({ ...editorSettingsRef.current, ...patch })
       if (pendingSettingsTimerRef.current !== null) {
         window.clearTimeout(pendingSettingsTimerRef.current)
       }
-      pendingSettingsTimerRef.current = window.setTimeout(() => {
-        void saveSettings(next).catch(() => {
-          // Non-fatal: keep editor responsive even if disk write fails
-        })
-      }, 350)
-      return next
-    })
-  }, [])
+      pendingSettingsTimerRef.current = window.setTimeout(() => void flushEditorSettings(), 350)
+    },
+    [flushEditorSettings, showEditorSettings],
+  )
 
   // ---------------------------------------------------------------------------
   // History (Undo / Redo)
@@ -940,7 +952,8 @@ function EditorApp() {
   // ---------------------------------------------------------------------------
 
   useEffect(() => {
-    const unlisten = getCurrentWebviewWindow().onCloseRequested((event) => {
+    const unlisten = getCurrentWebviewWindow().onCloseRequested(async (event) => {
+      await flushEditorSettings()
       const current = snapshotRef.current
       const unchanged = current.layers.length === 0 && !current.crop && current.scale === 100
       if (unchanged || current === savedSnapshotRef.current) return
@@ -950,11 +963,28 @@ function EditorApp() {
     return () => {
       void unlisten.then((stop) => stop())
     }
-  }, [])
+  }, [flushEditorSettings])
 
   // ---------------------------------------------------------------------------
   // Keyboard shortcuts
   // ---------------------------------------------------------------------------
+
+  // A key press also turns on :focus-visible after a click, so it only tells them apart here.
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      keyboardFocusRef.current =
+        event.target instanceof Element && event.target.matches(":focus-visible")
+    }
+    const onFocusOut = () => {
+      keyboardFocusRef.current = false
+    }
+    window.addEventListener("focusin", onFocusIn)
+    window.addEventListener("focusout", onFocusOut)
+    return () => {
+      window.removeEventListener("focusin", onFocusIn)
+      window.removeEventListener("focusout", onFocusOut)
+    }
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -966,6 +996,7 @@ function EditorApp() {
         (target instanceof HTMLElement && target.isContentEditable)
 
       if (event.code === "Space" && !inInput) {
+        if (keyboardFocusRef.current) return
         event.preventDefault()
         setSpacePressed(true)
         return

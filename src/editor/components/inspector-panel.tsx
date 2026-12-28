@@ -791,6 +791,7 @@ function SliderRow({
         )}
       </div>
       <Slider
+        aria-label={label}
         min={min}
         max={max}
         step={step}

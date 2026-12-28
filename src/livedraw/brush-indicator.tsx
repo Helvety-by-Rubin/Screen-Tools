@@ -1,7 +1,8 @@
+import { cn } from "cn"
+
 import { paletteGradient } from "@/lib/chrome"
 import { BRUSH_RANGES, type BrushSetting } from "@/lib/live-draw"
 import type { LiveDrawBrush, Rect } from "@/lib/types"
-import { cn } from "@/lib/utils"
 
 const LABELS: Record<BrushSetting, string> = {
   thickness: "Size",

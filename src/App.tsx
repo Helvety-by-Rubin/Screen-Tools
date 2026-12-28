@@ -6,7 +6,7 @@ import { AppShell } from "@/components/app-shell"
 import { WelcomeTour } from "@/components/tour/welcome-tour"
 import { Toaster } from "@/components/ui/sonner"
 import { useDismissed } from "@/hooks/use-dismissed"
-import { getSettings, saveSettings } from "@/lib/api"
+import { errorMessage, getSettings, saveSettings } from "@/lib/api"
 import type { AppSettings, RouteId, SessionNotice } from "@/lib/types"
 import { AboutPage } from "@/pages/about-page"
 import { GalleryPage } from "@/pages/gallery-page"
@@ -29,7 +29,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.add("dark")
     void refreshSettings().catch((error: unknown) => {
-      toast.error(error instanceof Error ? error.message : "Failed to load settings")
+      toast.error(errorMessage(error, "Failed to load settings"))
     })
   }, [refreshSettings])
 
@@ -48,10 +48,15 @@ export default function App() {
     }
   }, [])
 
+  /** Returns whether the settings were saved. */
   async function persist(next: AppSettings) {
-    const saved = await saveSettings(next)
-    setSettings(saved)
-    return saved
+    try {
+      setSettings(await saveSettings(next))
+      return true
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, "Could not save the setting"))
+      return false
+    }
   }
 
   if (!settings) {

@@ -28,7 +28,7 @@ import type { AppSettings, LiveDrawModifier, LiveDrawShapeModifiers } from "@/li
 
 type Props = {
   settings: AppSettings
-  onChange: (settings: AppSettings) => Promise<AppSettings>
+  onChange: (settings: AppSettings) => Promise<boolean>
 }
 
 const MODIFIER_LABELS: Record<LiveDrawModifier, string> = {
@@ -175,6 +175,7 @@ function BrushSlider({
     <Field>
       <FieldLabel>{label}</FieldLabel>
       <Slider
+        aria-label={label}
         {...BRUSH_RANGES[setting]}
         value={[value]}
         onValueChange={(next) => {
@@ -210,7 +211,7 @@ function ModifierSelect({
           }
         }}
       >
-        <SelectTrigger className="w-36">
+        <SelectTrigger aria-label={label} className="w-36">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

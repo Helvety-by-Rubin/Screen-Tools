@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use chrono::Local;
+use jiff::ZonedDateTime;
 
 use crate::error::AppResult;
 
@@ -15,7 +15,7 @@ pub fn new_capture_path(folder: &Path, extension: &str) -> PathBuf {
 }
 
 fn time_stem() -> String {
-    Local::now().format("%y%m%d_%H%M%S").to_string()
+    ZonedDateTime::now().strftime("%y%m%d_%H%M%S").to_string()
 }
 
 fn free_path(folder: &Path, stem: &str, extension: &str) -> PathBuf {
@@ -32,18 +32,8 @@ fn free_path(folder: &Path, stem: &str, extension: &str) -> PathBuf {
 pub fn write_named_png(folder: &Path, stem: &str, png: &[u8]) -> AppResult<PathBuf> {
     crate::portable::ensure_dir(folder)?;
     let path = free_path(folder, stem, "png");
-    replace_png(&path, png)?;
+    crate::portable::replace_file(&path, png)?;
     Ok(path)
-}
-
-/// Writes through a temporary file, so a failed write keeps an existing image intact.
-pub fn replace_png(path: &Path, png: &[u8]) -> AppResult<()> {
-    let temp = path.with_extension("png.tmp");
-    if let Err(error) = std::fs::write(&temp, png).and_then(|()| std::fs::rename(&temp, path)) {
-        let _ = std::fs::remove_file(&temp);
-        return Err(error.into());
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -76,6 +66,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = write_png_unique(dir.path(), b"png").unwrap();
         let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
-        assert!(chrono::NaiveDateTime::parse_from_str(&stem, "%y%m%d_%H%M%S").is_ok());
+        assert!(jiff::civil::DateTime::strptime("%y%m%d_%H%M%S", &stem).is_ok());
     }
 }

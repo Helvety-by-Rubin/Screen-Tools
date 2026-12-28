@@ -26,13 +26,13 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { getSaveFolder, pickSaveFolder } from "@/lib/api"
+import { errorMessage, getSaveFolder, pickSaveFolder } from "@/lib/api"
 import type { AppSettings, ScreenshotQualityMode } from "@/lib/types"
 import { useEffect, useState } from "react"
 
 type Props = {
   settings: AppSettings
-  onChange: (settings: AppSettings) => Promise<AppSettings>
+  onChange: (settings: AppSettings) => Promise<boolean>
 }
 
 const QUALITY_LABELS: Record<ScreenshotQualityMode, string> = {
@@ -50,32 +50,33 @@ export function ScreenshotSettingsPage({ settings, onChange }: Props) {
       .catch(() => setFolder(settings.saveFolderPath ?? ""))
   }, [settings.saveFolderPath])
 
-  async function patch(partial: Partial<AppSettings>) {
-    await onChange({ ...settings, ...partial })
+  function patch(partial: Partial<AppSettings>) {
+    return onChange({ ...settings, ...partial })
   }
 
   async function chooseFolder() {
     try {
       const picked = await pickSaveFolder()
-      if (!picked) {
+      if (!picked || !(await patch({ saveFolderPath: picked }))) {
         return
       }
-      await patch({ saveFolderPath: picked })
       setFolder(picked)
       toast.success("Save folder updated")
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : String(error))
+      toast.error(errorMessage(error, "Could not change the save folder"))
     }
   }
 
   async function resetFolder() {
     try {
-      await patch({ saveFolderPath: null })
+      if (!(await patch({ saveFolderPath: null }))) {
+        return
+      }
       const resolved = await getSaveFolder()
       setFolder(resolved)
       toast.success("Save folder reset to default")
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : String(error))
+      toast.error(errorMessage(error, "Could not reset the save folder"))
     }
   }
 
@@ -137,7 +138,7 @@ export function ScreenshotSettingsPage({ settings, onChange }: Props) {
                   }
                 }}
               >
-                <SelectTrigger className="w-48">
+                <SelectTrigger aria-label="Quality" className="w-48">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
