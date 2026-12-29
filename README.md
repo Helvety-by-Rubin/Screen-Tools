@@ -2,7 +2,7 @@
 
 Cross-platform screenshot capture, Screen Video and Live Cursor (Windows only for now), Live Draw overlay, and built-in PNG editor by [Helvety](https://helvety.com) for Windows, macOS, and Linux. Freeze the desktop, snap a window (Windows only for now) or drag a region, annotate the capture, record a short video to share, draw over the live screen, or make your cursor easy to follow.
 
-This repository is the public rewrite of the Windows WinUI app. It targets **Windows, macOS, and Linux** with a Rust + [Tauri 2](https://v2.tauri.app/) backend and a React + [shadcn/ui](https://ui.shadcn.com/) frontend.
+Screen Tools targets **Windows, macOS, and Linux** with a Rust + [Tauri 2](https://v2.tauri.app/) backend and a React + [shadcn/ui](https://ui.shadcn.com/) frontend.
 
 **License:** [GNU Affero General Public License v3.0 or later](LICENSE) (`AGPL-3.0-or-later`). You may use, copy, and modify this software if derivative works stay under the same license.
 
@@ -72,9 +72,6 @@ Those gaps are known. X11 is the supported Linux path today. Details: [docs/linu
 - `src-tauri/icons/` — Helvety app icons (ico, icns, png) generated from `branding/helvety-mark.svg`
 - `branding/` — master mark and store listing kit ([STORE.md](branding/STORE.md))
 - `overlay.html`, `recording.html`, `livedraw.html`, `editor.html` — dedicated webview entries
-
-The historical WinUI implementation is not published in this repository. This Tauri app is the
-public distribution path.
 
 ## Links
 

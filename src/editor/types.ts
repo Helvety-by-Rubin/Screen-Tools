@@ -173,7 +173,7 @@ export const EDITOR_LIMITS = {
 } as const
 
 /**
- * Normalizes both 6-digit `#RRGGBB` and legacy WinUI 8-digit `#AARRGGBB` hex strings
+ * Normalizes both 6-digit `#RRGGBB` and 8-digit `#AARRGGBB` hex strings
  * into clean CSS `#RRGGBB` format.
  */
 export function normalizeHexColor(value: string | undefined, fallback = "#FF0066"): string {
@@ -185,7 +185,7 @@ export function normalizeHexColor(value: string | undefined, fallback = "#FF0066
     return trimmed.toUpperCase()
   }
   if (/^#[0-9a-fA-F]{8}$/.test(trimmed)) {
-    // Legacy WinUI format is #AARRGGBB; strip leading alpha byte to get #RRGGBB.
+    // 8-digit input is #AARRGGBB; strip leading alpha byte to get #RRGGBB.
     return `#${trimmed.slice(3, 9).toUpperCase()}`
   }
   return fallback
