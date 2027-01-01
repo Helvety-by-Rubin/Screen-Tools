@@ -26,6 +26,9 @@ export function TitleBar({ compact, onCompactChange }: TitleBarProps) {
     // Above dialogs, so the window can always be moved and closed.
     <div
       data-tauri-drag-region="deep"
+      // Like in other title bars, a click does not focus a button. The ring of a focused one would
+      // show up when the window gets the focus back.
+      onMouseDown={(event) => event.preventDefault()}
       className="relative z-60 flex h-8 shrink-0 items-center border-b bg-sidebar text-sidebar-foreground select-none"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2 pl-3">

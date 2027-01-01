@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, LogicalSize, Manager, Monitor, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, Monitor, WebviewWindow, WindowEvent};
 
 use crate::error::AppResult;
 
@@ -202,12 +202,16 @@ fn limit_size(window: &WebviewWindow, kind: WindowKind) -> AppResult<()> {
 
 /// Switches the main window between its full and compact form. Each one remembers its own size
 /// and position.
-pub fn set_compact(window: &WebviewWindow, compact: bool) -> AppResult<()> {
-    let app = window.app_handle();
+pub fn set_compact(app: &AppHandle, compact: bool) -> AppResult<()> {
     let store = app.state::<WindowStateStore>();
     if store.is_compact() == compact {
         return Ok(());
     }
+    let Some(window) = app.get_webview_window("main") else {
+        // It opens in this form the next time.
+        return store.update(|state| state.is_compact = compact);
+    };
+    let window = &window;
     let kind = main_form(compact);
 
     let maximized = window.is_maximized()?;
@@ -234,6 +238,7 @@ pub fn set_compact(window: &WebviewWindow, compact: bool) -> AppResult<()> {
     if maximize {
         window.maximize()?;
     }
+    let _ = app.emit("compact-changed", compact);
     Ok(())
 }
 

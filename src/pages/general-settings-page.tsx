@@ -22,7 +22,7 @@ import {
   ToggleGroupItem,
 } from "@/components/ui/toggle-group"
 import { errorMessage, isStoreInstall, resetSettings } from "@/lib/api"
-import type { AppSettings, ScreenshotBorderIntensity } from "@/lib/types"
+import type { AppSettings, CaptureWindow, ScreenshotBorderIntensity } from "@/lib/types"
 
 type Props = {
   settings: AppSettings
@@ -75,6 +75,24 @@ export function GeneralSettingsPage({ settings, onChange, onStartTour }: Props) 
                 checked={settings.minimizeToTrayOnClose}
                 onCheckedChange={(checked) => void patch({ minimizeToTrayOnClose: checked })}
               />
+            </Field>
+            <Field>
+              <FieldLabel>Window after a capture</FieldLabel>
+              <FieldDescription>
+                Opens after a screenshot or video. The compact window shows the latest captures and hides again after 3 seconds if you do not use it.
+              </FieldDescription>
+              <ToggleGroup
+                aria-label="Window after a capture"
+                value={[settings.captureWindow]}
+                onValueChange={(value) => {
+                  const next = value[0] as CaptureWindow | undefined
+                  if (next) void patch({ captureWindow: next })
+                }}
+              >
+                <ToggleGroupItem value="compact">Compact</ToggleGroupItem>
+                <ToggleGroupItem value="full">Full size</ToggleGroupItem>
+                <ToggleGroupItem value="last">Last used</ToggleGroupItem>
+              </ToggleGroup>
             </Field>
             <Field orientation="horizontal">
               <FieldContent>

@@ -7,7 +7,15 @@ import { TitleBar } from "@/components/title-bar"
 import { WelcomeTour } from "@/components/tour/welcome-tour"
 import { Toaster } from "@/components/ui/sonner"
 import { useDismissed } from "@/hooks/use-dismissed"
-import { errorMessage, getSettings, isCompact, keepWindowOpen, saveSettings, setCompact } from "@/lib/api"
+import {
+  errorMessage,
+  getSettings,
+  isCompact,
+  keepWindowOpen,
+  saveSettings,
+  setCompact,
+  setTourOpen as reportTourOpen,
+} from "@/lib/api"
 import type { AppSettings, RouteId, SessionNotice } from "@/lib/types"
 import { AboutPage } from "@/pages/about-page"
 import { GalleryPage } from "@/pages/gallery-page"
@@ -46,7 +54,11 @@ export default function App() {
       // The window can be hidden when a session fails, so problems stay until dismissed.
       toast[level](message, level === "success" ? {} : { duration: Infinity, closeButton: true })
     })
+    const unlistenCompact = listen<boolean>("compact-changed", (event) => {
+      setCompactState(event.payload)
+    })
     return () => {
+      void unlistenCompact.then((unlisten) => unlisten())
       void unlistenSettings.then((unlisten) => unlisten())
       void unlistenNotice.then((unlisten) => unlisten())
     }
@@ -63,10 +75,11 @@ export default function App() {
     }
   }, [compact])
 
+  useEffect(() => void reportTourOpen(tourOpen), [tourOpen])
+
   async function changeCompact(next: boolean) {
     try {
       await setCompact(next)
-      setCompactState(next)
     } catch (error: unknown) {
       toast.error(errorMessage(error, "Could not change the window size"))
     }

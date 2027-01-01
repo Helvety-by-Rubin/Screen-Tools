@@ -1,10 +1,10 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::error::{AppError, AppResult};
-use crate::settings::SettingsStore;
+use crate::settings::{CaptureWindow, SettingsStore};
 use crate::window_state::{self, WindowKind, WindowStateStore};
 
 /// How long the compact window stays after a capture when nothing in it is clicked.
@@ -13,6 +13,12 @@ const GLANCE: Duration = Duration::from_secs(3);
 /// The glance that is running, or 0 for none.
 static GLANCE_ID: AtomicU64 = AtomicU64::new(0);
 static LAST_GLANCE: AtomicU64 = AtomicU64::new(0);
+
+static TOUR_OPEN: AtomicBool = AtomicBool::new(false);
+
+pub fn set_tour_open(open: bool) {
+    TOUR_OPEN.store(open, Ordering::SeqCst);
+}
 
 /// Places the window and keeps the app in the tray when it is closed, if that is turned on.
 pub fn set_up(window: &WebviewWindow) {
@@ -38,15 +44,17 @@ pub fn set_up(window: &WebviewWindow) {
     });
 }
 
-/// Shows a finished capture. The compact window goes back to the tray by itself, unless it was
-/// already open before the capture or is used in the meantime.
-pub fn show_capture(app: &AppHandle) {
+/// Shows a finished capture in the form chosen in the settings. Without problems to report, the
+/// compact window goes back to the tray by itself, unless the app was already open before the
+/// capture or is used in the meantime.
+pub fn show_capture(app: &AppHandle, succeeded: bool) {
     let was_open = app.get_webview_window("main").is_some_and(|window| {
         window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
     });
     let glancing = GLANCE_ID.load(Ordering::SeqCst) != 0;
-    show(app);
-    if !app.state::<WindowStateStore>().is_compact() || (was_open && !glancing) {
+    show_in_chosen_form(app);
+    let compact = app.state::<WindowStateStore>().is_compact();
+    if !succeeded || !compact || (was_open && !glancing) {
         return;
     }
     let id = LAST_GLANCE.fetch_add(1, Ordering::SeqCst) + 1;
@@ -63,6 +71,32 @@ pub fn show_capture(app: &AppHandle) {
             let _ = window.hide();
         }
     });
+}
+
+fn show_in_chosen_form(app: &AppHandle) {
+    let compact = match app.state::<SettingsStore>().get().capture_window {
+        _ if TOUR_OPEN.load(Ordering::SeqCst) => false,
+        CaptureWindow::Compact => true,
+        CaptureWindow::Full => false,
+        CaptureWindow::Last => app.state::<WindowStateStore>().is_compact(),
+    };
+    let window = app.get_webview_window("main");
+    // Out of sight until it has its new size, which it cannot take on while it is minimized.
+    #[cfg(windows)]
+    if let Some(window) = &window {
+        set_cloaked(window, true);
+    }
+    if let Some(window) = &window {
+        let _ = window.unminimize();
+    }
+    if let Err(error) = window_state::set_compact(app, compact) {
+        log::warn!("Could not change the size of the main window: {error}");
+    }
+    show(app);
+    #[cfg(windows)]
+    if let Some(window) = &window {
+        set_cloaked(window, false);
+    }
 }
 
 /// Keeps the window open until the user closes or minimizes it.
@@ -130,24 +164,43 @@ fn minimize_and_settle(window: &WebviewWindow) -> AppResult<()> {
 
 #[cfg(windows)]
 fn set_transitions(window: &WebviewWindow, enabled: bool) {
+    use windows::Win32::Graphics::Dwm::DWMWA_TRANSITIONS_FORCEDISABLED;
+
+    set_dwm_flag(window, DWMWA_TRANSITIONS_FORCEDISABLED, !enabled);
+}
+
+/// A cloaked window is open for the system and the page, but not drawn on the screen.
+#[cfg(windows)]
+fn set_cloaked(window: &WebviewWindow, cloaked: bool) {
+    use windows::Win32::Graphics::Dwm::DWMWA_CLOAK;
+
+    set_dwm_flag(window, DWMWA_CLOAK, cloaked);
+}
+
+#[cfg(windows)]
+fn set_dwm_flag(
+    window: &WebviewWindow,
+    attribute: windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE,
+    on: bool,
+) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
+    use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
     use windows::core::BOOL;
 
     let Ok(hwnd) = window.hwnd() else {
         return;
     };
-    let disabled = BOOL::from(!enabled);
+    let value = BOOL::from(on);
     let result = unsafe {
         DwmSetWindowAttribute(
             HWND(hwnd.0),
-            DWMWA_TRANSITIONS_FORCEDISABLED,
-            &disabled as *const BOOL as *const _,
+            attribute,
+            &value as *const BOOL as *const _,
             std::mem::size_of::<BOOL>() as u32,
         )
     };
     if let Err(error) = result {
-        log::warn!("Could not change the window transitions: {error}");
+        log::warn!("Could not change how the window is drawn: {error}");
     }
 }
 

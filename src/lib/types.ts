@@ -1,4 +1,5 @@
 export type ScreenshotBorderIntensity = "subtle" | "balanced" | "bold"
+export type CaptureWindow = "compact" | "full" | "last"
 export type ScreenshotQualityMode = "fast" | "optimized" | "heavy"
 export type LiveDrawModifier = "shift" | "control" | "win" | "alt" | "none"
 
@@ -56,6 +57,8 @@ export type AppSettings = {
   screenshotQualityMode: ScreenshotQualityMode
   showScreenshotOverlayInstructions: boolean
   minimizeToTrayOnClose: boolean
+  /** What opens after a screenshot or video. */
+  captureWindow: CaptureWindow
   runAtStartup: boolean
   checkForUpdates: boolean
   globalHotkeyListenersEnabled: boolean

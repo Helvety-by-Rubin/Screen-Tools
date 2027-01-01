@@ -27,6 +27,17 @@ pub enum ScreenshotBorderIntensity {
     Bold,
 }
 
+/// What opens after a screenshot or video.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum CaptureWindow {
+    #[default]
+    Compact,
+    Full,
+    /// The one that was open last.
+    Last,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum ScreenshotQualityMode {
@@ -201,6 +212,9 @@ pub struct AppSettings {
     pub screenshot_quality_mode: ScreenshotQualityMode,
     pub show_screenshot_overlay_instructions: bool,
     pub minimize_to_tray_on_close: bool,
+    /// Missing in settings files from before the compact window.
+    #[serde(default)]
+    pub capture_window: CaptureWindow,
     pub run_at_startup: bool,
     /// Missing in settings files from versions without the updater.
     #[serde(default = "enabled")]
@@ -318,6 +332,7 @@ impl Default for AppSettings {
             screenshot_quality_mode: ScreenshotQualityMode::Fast,
             show_screenshot_overlay_instructions: true,
             minimize_to_tray_on_close: true,
+            capture_window: CaptureWindow::Compact,
             run_at_startup: true,
             check_for_updates: true,
             global_hotkey_listeners_enabled: true,
@@ -654,6 +669,7 @@ mod tests {
         let mut json = serde_json::to_value(&settings).expect("serialize");
         let object = json.as_object_mut().expect("object");
         for added_later in [
+            "captureWindow",
             "checkForUpdates",
             "liveDrawAnimationSpeed",
             "liveDrawColorSaturation",

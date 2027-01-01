@@ -215,8 +215,14 @@ pub fn keep_window_open() {
 }
 
 #[tauri::command(async)]
-pub fn set_compact(window: tauri::WebviewWindow, compact: bool) -> AppResult<()> {
-    crate::window_state::set_compact(&window, compact)
+pub fn set_compact(app: AppHandle, compact: bool) -> AppResult<()> {
+    crate::window_state::set_compact(&app, compact)
+}
+
+/// The welcome tour needs the full window while it is open.
+#[tauri::command]
+pub fn set_tour_open(open: bool) {
+    crate::main_window::set_tour_open(open);
 }
 
 #[tauri::command]

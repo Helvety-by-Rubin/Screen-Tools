@@ -177,6 +177,11 @@ export async function videoSource(path: string) {
   return convertFileSrc(path)
 }
 
+/** The welcome tour needs the full window while it is open. */
+export function setTourOpen(open: boolean) {
+  return invoke<void>("set_tour_open", { open })
+}
+
 /** Copies the edited picture without saving it. */
 export function copyEditorImage(dataUrl: string) {
   return invoke<void>("copy_editor_image", { dataUrl })

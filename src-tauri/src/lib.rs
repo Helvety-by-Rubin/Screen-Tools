@@ -72,6 +72,7 @@ pub fn run() {
             commands::is_compact,
             commands::set_compact,
             commands::keep_window_open,
+            commands::set_tour_open,
             commands::is_live_cursor_on,
             commands::is_screen_video_on,
             commands::list_sound_devices,
