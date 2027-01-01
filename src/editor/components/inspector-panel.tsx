@@ -603,8 +603,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
             </div>
           ) : (
             <ul className="flex flex-col gap-1">
-              {[...layers].reverse().map((layer) => {
-                const index = layers.findIndex((item) => item.id === layer.id)
+              {[...layers].reverse().map((layer, reverseIndex) => {
+                const index = layers.length - 1 - reverseIndex
                 const isSelected = selectedLayer?.id === layer.id
                 const swatch = layerSwatchColor(layer)
                 return (
