@@ -18,34 +18,37 @@ type GalleryTimelineProps = {
 export function GalleryTimeline({ groups, headerHeight, onJump }: GalleryTimelineProps) {
   const navRef = useRef<HTMLElement>(null)
   // The last periods may be too short to reach the top, so a jump holds until the next scroll.
-  const jumpRef = useRef<{ id: string; scrollY: number } | null>(null)
+  const jumpRef = useRef<{ id: string; scrollTop: number } | null>(null)
   const [scrolledId, setScrolledId] = useState<string | null>(null)
   const active = groups.find((group) => group.id === scrolledId) ?? groups[0]
   const activeId = active?.id
 
   useEffect(() => {
+    const scroller = navRef.current?.closest<HTMLElement>("[data-scroller]")
+    if (!scroller) return
     const update = () => {
       const jump = jumpRef.current
-      if (jump && Math.abs(window.scrollY - jump.scrollY) < 2) {
+      if (jump && Math.abs(scroller.scrollTop - jump.scrollTop) < 2) {
         setScrolledId(jump.id)
         return
       }
       jumpRef.current = null
+      const start = scroller.getBoundingClientRect().top + headerHeight + 48
       let current = groups[0]?.id ?? null
       for (const group of groups) {
         const top = document.getElementById(groupElementId(group.id))?.getBoundingClientRect().top
-        if (top === undefined || top > headerHeight + 48) break
+        if (top === undefined || top > start) break
         current = group.id
       }
-      const page = document.documentElement
-      const atEnd = window.scrollY > 0 && window.scrollY + window.innerHeight >= page.scrollHeight - 2
+      const { scrollTop, clientHeight, scrollHeight } = scroller
+      const atEnd = scrollTop > 0 && scrollTop + clientHeight >= scrollHeight - 2
       setScrolledId(atEnd ? (groups[groups.length - 1]?.id ?? null) : current)
     }
     update()
-    window.addEventListener("scroll", update, { passive: true })
+    scroller.addEventListener("scroll", update, { passive: true })
     window.addEventListener("resize", update)
     return () => {
-      window.removeEventListener("scroll", update)
+      scroller.removeEventListener("scroll", update)
       window.removeEventListener("resize", update)
     }
   }, [groups, headerHeight])
@@ -62,7 +65,8 @@ export function GalleryTimeline({ groups, headerHeight, onJump }: GalleryTimelin
 
   function jump(group: GalleryGroup) {
     document.getElementById(groupElementId(group.id))?.scrollIntoView({ block: "start" })
-    jumpRef.current = { id: group.id, scrollY: window.scrollY }
+    const scrollTop = navRef.current?.closest("[data-scroller]")?.scrollTop ?? 0
+    jumpRef.current = { id: group.id, scrollTop }
     setScrolledId(group.id)
     onJump(group)
   }
@@ -73,7 +77,8 @@ export function GalleryTimeline({ groups, headerHeight, onJump }: GalleryTimelin
       aria-label="Timeline"
       className="sticky -mt-1 w-28 shrink-0 self-start overflow-y-auto [scrollbar-width:none]"
       // The rows are 8px taller than the group headings; 4px up puts their centers level.
-      style={{ top: headerHeight + 20, maxHeight: `calc(100svh - ${headerHeight + 44}px)` }}
+      // 2rem leaves room for the title bar.
+      style={{ top: headerHeight + 20, maxHeight: `calc(100svh - 2rem - ${headerHeight + 44}px)` }}
     >
       <ul className="relative flex flex-col before:absolute before:inset-y-3.5 before:left-[5px] before:w-0.5 before:bg-border">
         {timelineEntries(groups, active).map((entry) => {

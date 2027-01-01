@@ -3,10 +3,11 @@ import { listen } from "@tauri-apps/api/event"
 import { toast } from "sonner"
 
 import { AppShell } from "@/components/app-shell"
+import { TitleBar } from "@/components/title-bar"
 import { WelcomeTour } from "@/components/tour/welcome-tour"
 import { Toaster } from "@/components/ui/sonner"
 import { useDismissed } from "@/hooks/use-dismissed"
-import { errorMessage, getSettings, saveSettings } from "@/lib/api"
+import { errorMessage, getSettings, isCompact, keepWindowOpen, saveSettings, setCompact } from "@/lib/api"
 import type { AppSettings, RouteId, SessionNotice } from "@/lib/types"
 import { AboutPage } from "@/pages/about-page"
 import { GalleryPage } from "@/pages/gallery-page"
@@ -19,11 +20,14 @@ import { ScreenshotSettingsPage } from "@/pages/screenshot-settings-page"
 export default function App() {
   const [route, setRoute] = useState<RouteId>("gallery")
   const [settings, setSettings] = useState<AppSettings | null>(null)
+  const [compact, setCompactState] = useState(false)
   const [tourSeen, markTourSeen] = useDismissed("welcome-tour")
   const [tourOpen, setTourOpen] = useState(!tourSeen)
 
   const refreshSettings = useCallback(async () => {
-    setSettings(await getSettings())
+    const [loaded, small] = await Promise.all([getSettings(), isCompact()])
+    setCompactState(small)
+    setSettings(loaded)
   }, [])
 
   useEffect(() => {
@@ -48,6 +52,26 @@ export default function App() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!compact) return
+    const keep = () => void keepWindowOpen()
+    window.addEventListener("pointerdown", keep, true)
+    window.addEventListener("wheel", keep, { capture: true, passive: true })
+    return () => {
+      window.removeEventListener("pointerdown", keep, true)
+      window.removeEventListener("wheel", keep, true)
+    }
+  }, [compact])
+
+  async function changeCompact(next: boolean) {
+    try {
+      await setCompact(next)
+      setCompactState(next)
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, "Could not change the window size"))
+    }
+  }
+
   /** Returns whether the settings were saved. */
   async function persist(next: AppSettings) {
     try {
@@ -59,45 +83,61 @@ export default function App() {
     }
   }
 
+  const titleBar = (
+    <TitleBar compact={compact} onCompactChange={(next) => void changeCompact(next)} />
+  )
+
   if (!settings) {
     return (
-      <div className="flex min-h-svh items-center justify-center bg-background text-muted-foreground">
-        Loading Screen Tools…
+      <div className="flex h-svh flex-col bg-background text-muted-foreground">
+        {titleBar}
+        <div className="flex flex-1 items-center justify-center">Loading Screen Tools…</div>
       </div>
     )
   }
 
+  // The compact form always shows the captures, and returns to the page that was open.
+  const page = compact ? "gallery" : route
+
   return (
-    <>
-      <AppShell route={route} onRouteChange={setRoute} settings={settings}>
-        {route === "gallery" ? (
+    <div className="flex h-svh flex-col">
+      {titleBar}
+      <AppShell
+        route={route}
+        onRouteChange={setRoute}
+        settings={settings}
+        compact={compact}
+        onCompactChange={(next) => void changeCompact(next)}
+      >
+        {page === "gallery" ? (
           <GalleryPage
+            compact={compact}
             listenersEnabled={settings.globalHotkeyListenersEnabled}
             onOpenSettings={() => setRoute("settings-general")}
           />
         ) : null}
-        {route === "settings-general" ? (
+        {page === "settings-general" ? (
           <GeneralSettingsPage
             settings={settings}
             onChange={persist}
             onStartTour={() => setTourOpen(true)}
           />
         ) : null}
-        {route === "settings-screenshot" ? (
+        {page === "settings-screenshot" ? (
           <ScreenshotSettingsPage settings={settings} onChange={persist} />
         ) : null}
-        {route === "settings-screenvideo" ? (
+        {page === "settings-screenvideo" ? (
           <ScreenVideoSettingsPage settings={settings} onChange={persist} />
         ) : null}
-        {route === "settings-livedraw" ? (
+        {page === "settings-livedraw" ? (
           <LiveDrawSettingsPage settings={settings} onChange={persist} />
         ) : null}
-        {route === "settings-livecursor" ? (
+        {page === "settings-livecursor" ? (
           <LiveCursorSettingsPage settings={settings} onChange={persist} />
         ) : null}
-        {route === "about" ? <AboutPage /> : null}
+        {page === "about" ? <AboutPage /> : null}
       </AppShell>
-      {tourOpen ? (
+      {tourOpen && !compact ? (
         <WelcomeTour
           settings={settings}
           onChange={persist}
@@ -108,6 +148,6 @@ export default function App() {
         />
       ) : null}
       <Toaster />
-    </>
+    </div>
   )
 }

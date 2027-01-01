@@ -96,6 +96,7 @@ type InspectorPanelProps = {
   sampledColor: SampledColor | null
   sampledHistory: SampledColor[]
   onCopyColorValue: (value: string, label: string) => void
+  onCopy: () => void
   onSave: (options: SaveOptions) => void
   isSaving: boolean
 }
@@ -180,6 +181,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
     sampledColor,
     sampledHistory,
     onCopyColorValue,
+    onCopy,
     onSave,
     isSaving,
   } = props
@@ -704,6 +706,15 @@ export function InspectorPanel(props: InspectorPanelProps) {
         {outputChange ? (
           <p className="text-xs text-muted-foreground">The saved image will be {outputChange}.</p>
         ) : null}
+        <Button
+          variant="outline"
+          className="w-full"
+          title="Copy the image without saving it"
+          onClick={onCopy}
+        >
+          <CopyIcon className="size-4" data-icon="inline-start" />
+          Copy
+        </Button>
         {SAVE_ACTIONS.map(({ label, title, isDefault, ...options }) => (
           <Button
             key={label}

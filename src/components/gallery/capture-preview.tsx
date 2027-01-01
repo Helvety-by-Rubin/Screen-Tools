@@ -50,7 +50,8 @@ export function CapturePreview({
     <Dialog open={item !== undefined} onOpenChange={(open) => !open && onPathChange(null)}>
       {item ? (
         <DialogContent
-          className="h-[calc(100%-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-[calc(100%-2rem)]"
+          // Stays clear of the title bar.
+          className="h-[calc(100%-5rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-[calc(100%-2rem)]"
           onKeyDown={(event) => {
             // The arrow keys seek in a focused video.
             if (event.target instanceof HTMLVideoElement && event.key !== "Delete") return

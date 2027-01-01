@@ -1,11 +1,26 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::error::{AppError, AppResult};
 use crate::settings::SettingsStore;
-use crate::window_state::{self, WindowKind};
+use crate::window_state::{self, WindowKind, WindowStateStore};
+
+/// How long the compact window stays after a capture when nothing in it is clicked.
+const GLANCE: Duration = Duration::from_secs(3);
+
+/// The glance that is running, or 0 for none.
+static GLANCE_ID: AtomicU64 = AtomicU64::new(0);
+static LAST_GLANCE: AtomicU64 = AtomicU64::new(0);
 
 /// Places the window and keeps the app in the tray when it is closed, if that is turned on.
 pub fn set_up(window: &WebviewWindow) {
+    // The page draws the title bar, because Windows has no room for the compact button in its own.
+    #[cfg(windows)]
+    if let Err(error) = window.set_decorations(false) {
+        log::warn!("Could not remove the system title bar: {error}");
+    }
     if let Err(error) = window_state::apply(window, WindowKind::Main) {
         log::warn!("Failed to apply main window geometry: {error}");
     }
@@ -23,7 +38,40 @@ pub fn set_up(window: &WebviewWindow) {
     });
 }
 
+/// Shows a finished capture. The compact window goes back to the tray by itself, unless it was
+/// already open before the capture or is used in the meantime.
+pub fn show_capture(app: &AppHandle) {
+    let was_open = app.get_webview_window("main").is_some_and(|window| {
+        window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
+    });
+    let glancing = GLANCE_ID.load(Ordering::SeqCst) != 0;
+    show(app);
+    if !app.state::<WindowStateStore>().is_compact() || (was_open && !glancing) {
+        return;
+    }
+    let id = LAST_GLANCE.fetch_add(1, Ordering::SeqCst) + 1;
+    GLANCE_ID.store(id, Ordering::SeqCst);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(GLANCE);
+        // Used or replaced by a newer capture since.
+        if GLANCE_ID
+            .compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+            && let Some(window) = app.get_webview_window("main")
+        {
+            let _ = window.hide();
+        }
+    });
+}
+
+/// Keeps the window open until the user closes or minimizes it.
+pub fn keep_open() {
+    GLANCE_ID.store(0, Ordering::SeqCst);
+}
+
 pub fn show(app: &AppHandle) {
+    keep_open();
     if let Some(window) = app.get_webview_window("main") {
         bring_to_front(&window);
         return;

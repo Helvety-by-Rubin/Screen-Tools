@@ -213,7 +213,12 @@ mod session {
                 SessionNotice::Error(format!("Could not record the screen: {error}"))
             }
         };
-        crate::main_window::show(app);
+        // Problems stay on screen until they are dismissed.
+        if matches!(notice, SessionNotice::Success(_)) {
+            crate::main_window::show_capture(app);
+        } else {
+            crate::main_window::show(app);
+        }
         notice.show(app);
     }
 

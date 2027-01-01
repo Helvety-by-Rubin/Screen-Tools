@@ -11,6 +11,7 @@ use crate::settings::{
     resolve_save_folder, verify_writable_dir,
 };
 use crate::updater::{UpdateState, UpdateStatus};
+use crate::window_state::WindowStateStore;
 
 #[tauri::command]
 pub fn get_settings(store: State<SettingsStore>) -> AppSettings {
@@ -35,9 +36,11 @@ pub fn reset_settings(
     app: AppHandle,
     store: State<SettingsStore>,
     hotkeys: State<HotkeyService>,
+    window_state: State<WindowStateStore>,
 ) -> AppResult<()> {
     let previous = store.get();
     let saved = store.reset()?;
+    window_state.forget_compact_place()?;
     apply_settings(&app, &hotkeys, &previous, &saved);
     let _ = app.emit("settings-changed", saved);
     Ok(())
@@ -199,6 +202,23 @@ pub fn start_session(app: AppHandle, kind: HotkeySessionKind, minimize_app: bool
     Ok(())
 }
 
+/// Whether the main window shows only the last captures.
+#[tauri::command]
+pub fn is_compact(state: State<WindowStateStore>) -> bool {
+    state.is_compact()
+}
+
+/// The compact window was used, so it no longer hides by itself.
+#[tauri::command]
+pub fn keep_window_open() {
+    crate::main_window::keep_open();
+}
+
+#[tauri::command(async)]
+pub fn set_compact(window: tauri::WebviewWindow, compact: bool) -> AppResult<()> {
+    crate::window_state::set_compact(&window, compact)
+}
+
 #[tauri::command]
 pub fn is_live_cursor_on(live_cursor: State<crate::live_cursor::LiveCursor>) -> bool {
     live_cursor.is_on()
@@ -314,6 +334,12 @@ pub fn allow_video_playback(app: AppHandle, path: String) -> AppResult<()> {
         return Err(crate::error::AppError::msg("This is not a video."));
     }
     Ok(app.asset_protocol_scope().allow_file(path)?)
+}
+
+/// Copies the edited picture without saving it.
+#[tauri::command(async)]
+pub fn copy_editor_image(data_url: String) -> AppResult<()> {
+    crate::clipboard::copy_png(&compose::png_from_data_url(&data_url)?)
 }
 
 #[tauri::command(async)]

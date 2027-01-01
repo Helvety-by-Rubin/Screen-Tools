@@ -86,13 +86,14 @@ export function WelcomeTour({
     >
       <DialogContent
         initialFocus={nextRef}
-        className="max-h-[calc(100svh-2rem)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden sm:max-w-lg"
+        // Stays clear of the title bar.
+        className="max-h-[calc(100svh-5rem)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden sm:max-w-lg"
         onKeyDown={(event) => {
           if (event.key === "ArrowRight") go(index + 1)
           else if (event.key === "ArrowLeft") go(index - 1)
         }}
       >
-        <div aria-live="polite" className="min-h-[min(27.5rem,100svh-8rem)] overflow-y-auto p-px">
+        <div aria-live="polite" className="min-h-[min(27.5rem,100svh-11rem)] overflow-y-auto p-px">
           <div
             key={step}
             className="flex min-h-full flex-col gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-300"

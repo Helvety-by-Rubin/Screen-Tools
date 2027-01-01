@@ -18,7 +18,7 @@ import {
 import { toast } from "sonner"
 
 import { CapturePreview } from "@/components/gallery/capture-preview"
-import { GalleryCard, type CardActions } from "@/components/gallery/gallery-card"
+import { CompactCard, GalleryCard, type CardActions } from "@/components/gallery/gallery-card"
 import { GalleryTimeline, groupElementId } from "@/components/gallery/gallery-timeline"
 import { GalleryToolbar } from "@/components/gallery/gallery-toolbar"
 import { RenameDialog } from "@/components/gallery/rename-dialog"
@@ -93,12 +93,19 @@ const LAYOUTS: Record<GalleryView, string> = {
   list: "flex flex-col gap-1.5",
 }
 
+const COMPACT_LAYOUT = "grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2"
+
 /** Layers that handle the keyboard themselves while they are open. */
 const OPEN_LAYER = ["dialog", "alertdialog", "menu", "listbox"]
   .map((role) => `[role="${role}"]:not([data-closed], [data-closed] *)`)
   .join(", ")
 
+/** How many of the newest captures the compact window shows. */
+const COMPACT_COUNT = 20
+
 type GalleryPageProps = {
+  /** Shows only the newest captures, without filters, timeline, or selection. */
+  compact: boolean
   listenersEnabled: boolean
   onOpenSettings: () => void
 }
@@ -150,7 +157,7 @@ function neighbor(from: string, key: string): string | undefined {
   return best?.path
 }
 
-export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPageProps) {
+export function GalleryPage({ compact, listenersEnabled, onOpenSettings }: GalleryPageProps) {
   const [items, setItems] = useState<GalleryItem[]>([])
   const [loading, setLoading] = useState(true)
   const [filters, setFilters] = useState<GalleryFilters>(NO_FILTERS)
@@ -165,6 +172,7 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
 
   const [headerHeight, setHeaderHeight] = useState(0)
 
+  const pageRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLElement>(null)
   const anchorRef = useRef<string | null>(null)
   const refreshIdRef = useRef(0)
@@ -201,17 +209,28 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
     const observer = new ResizeObserver(() => setHeaderHeight(header.offsetHeight))
     observer.observe(header)
     return () => observer.disconnect()
-  }, [])
+  }, [compact])
 
   const groups = useMemo(
     () => groupItems(sortItems(filterItems(items, filters), prefs.sort), prefs.sort),
     [items, filters, prefs.sort],
   )
-  const visible = useMemo(() => groups.flatMap((group) => group.items), [groups])
+  const visible = useMemo(
+    () =>
+      compact
+        ? sortItems(items, "newest").slice(0, COMPACT_COUNT)
+        : groups.flatMap((group) => group.items),
+    [compact, items, groups],
+  )
+  const newestPath = compact ? visible[0]?.path : undefined
+  useEffect(() => {
+    // A new capture has to be in view right away.
+    if (newestPath) pageRef.current?.closest("[data-scroller]")?.scrollTo({ top: 0 })
+  }, [newestPath])
   // Captures hidden by a filter never count as selected, so no action can touch them unseen.
   const selected = useMemo(
-    () => visible.filter((item) => selection.has(item.path)),
-    [visible, selection],
+    () => (compact ? [] : visible.filter((item) => selection.has(item.path))),
+    [compact, visible, selection],
   )
   const selecting = selected.length > 0
   const tabStop = visible.some((item) => item.path === focusedPath)
@@ -362,7 +381,8 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
   }
 
   function activate(path: string, event: MouseEvent) {
-    if (event.shiftKey) toggle(path, true)
+    if (compact) edit(path)
+    else if (event.shiftKey) toggle(path, true)
     else if (event.ctrlKey || event.metaKey || selecting) toggle(path, false)
     else {
       anchorRef.current = path
@@ -390,7 +410,7 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
 
     if (mod && letter === "a") {
       handled()
-      selectAll()
+      if (!compact) selectAll()
     } else if (mod && letter === "c" && targets.length > 0) {
       handled()
       copy(targets)
@@ -406,14 +426,14 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
     } else if (key === " " && focused) {
       handled()
       if (event.repeat) return
-      if (mod || event.shiftKey) toggle(focused, event.shiftKey)
+      if (!compact && (mod || event.shiftKey)) toggle(focused, event.shiftKey)
       else setPreviewPath(focused)
     } else if (/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(key) && focused) {
       handled()
       const next = neighbor(focused, key)
       if (!next) return
       focusCapture(next)
-      if (event.shiftKey) {
+      if (event.shiftKey && !compact) {
         if (!selecting) anchorRef.current = focused
         toggle(next, true)
       }
@@ -422,9 +442,9 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
 
   // The latest handlers, behind identities that never change: cards stay memoized and the
   // window listener is only added once.
-  const latest = useRef({ activate, toggle, edit, rename, requestDelete, onKeyDown })
+  const latest = useRef({ activate, toggle, edit, rename, copyOne, requestDelete, onKeyDown })
   useEffect(() => {
-    latest.current = { activate, toggle, edit, rename, requestDelete, onKeyDown }
+    latest.current = { activate, toggle, edit, rename, copyOne, requestDelete, onKeyDown }
   })
   const actions = useMemo<CardActions>(
     () => ({
@@ -433,6 +453,7 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
       onPreview: setPreviewPath,
       onEdit: (path) => latest.current.edit(path),
       onRename: (path) => latest.current.rename(path),
+      onCopy: (path) => latest.current.copyOne(path),
       onDelete: (path) => latest.current.requestDelete([path]),
       onFocusItem: setFocusedPath,
     }),
@@ -448,57 +469,62 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
   const filtered = hasFilters(filters)
 
   return (
-    <div className="flex min-h-svh flex-col gap-6 px-6 pb-6">
-      <header
-        ref={headerRef}
-        className="sticky top-0 z-20 -mx-6 flex flex-col gap-4 border-b bg-background px-6 pt-6 pb-4"
-      >
-        {selecting ? (
-          <SelectionBar
-            selected={selected}
-            allSelected={selected.length === visible.length}
-            onSelectAll={selectAll}
-            onCopy={() => copy(selected.map((item) => item.path))}
-            onReveal={() => reveal(selected.map((item) => item.path))}
-            onDelete={() => requestDelete(selected.map((item) => item.path))}
-            onClear={() => select([])}
+    <div
+      ref={pageRef}
+      className={cn("flex flex-1 flex-col", compact ? "p-2" : "gap-6 px-6 pb-6")}
+    >
+      {compact ? null : (
+        <header
+          ref={headerRef}
+          className="sticky top-0 z-20 -mx-6 flex flex-col gap-4 border-b bg-background px-6 pt-6 pb-4"
+        >
+          {selecting ? (
+            <SelectionBar
+              selected={selected}
+              allSelected={selected.length === visible.length}
+              onSelectAll={selectAll}
+              onCopy={() => copy(selected.map((item) => item.path))}
+              onReveal={() => reveal(selected.map((item) => item.path))}
+              onDelete={() => requestDelete(selected.map((item) => item.path))}
+              onClear={() => select([])}
+            />
+          ) : (
+            <div className="flex min-h-12 items-start justify-between gap-4">
+              <div className="flex flex-col gap-1">
+                <h1 className="font-heading text-xl">Captures</h1>
+                <p className="text-sm text-muted-foreground tabular-nums">
+                  {loading
+                    ? "Loading…"
+                    : `${filtered ? `${visible.length} of ` : ""}${countLabel(items.length)} · ${formatBytes(totalBytes)}`}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Refresh"
+                  title="Refresh (F5)"
+                  onClick={() => void refresh()}
+                >
+                  <RefreshCwIcon />
+                </Button>
+                <Button variant="outline" onClick={openFolder}>
+                  <FolderOpenIcon data-icon="inline-start" />
+                  Open folder
+                </Button>
+              </div>
+            </div>
+          )}
+          <GalleryToolbar
+            filters={filters}
+            onFiltersChange={(patch) => setFilters((current) => ({ ...current, ...patch }))}
+            prefs={prefs}
+            onPrefsChange={changePrefs}
+            showEditHint={visible.length > 0 && !selecting}
           />
-        ) : (
-          <div className="flex min-h-12 items-start justify-between gap-4">
-            <div className="flex flex-col gap-1">
-              <h1 className="font-heading text-xl">Captures</h1>
-              <p className="text-sm text-muted-foreground tabular-nums">
-                {loading
-                  ? "Loading…"
-                  : `${filtered ? `${visible.length} of ` : ""}${countLabel(items.length)} · ${formatBytes(totalBytes)}`}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Refresh"
-                title="Refresh (F5)"
-                onClick={() => void refresh()}
-              >
-                <RefreshCwIcon />
-              </Button>
-              <Button variant="outline" onClick={openFolder}>
-                <FolderOpenIcon data-icon="inline-start" />
-                Open folder
-              </Button>
-            </div>
-          </div>
-        )}
-        <GalleryToolbar
-          filters={filters}
-          onFiltersChange={(patch) => setFilters((current) => ({ ...current, ...patch }))}
-          prefs={prefs}
-          onPrefsChange={changePrefs}
-          showEditHint={visible.length > 0 && !selecting}
-        />
-      </header>
-      {!listenersEnabled ? (
+        </header>
+      )}
+      {!listenersEnabled && !compact ? (
         <Alert>
           <AlertTitle>Global hotkeys are off</AlertTitle>
           <AlertDescription>
@@ -510,8 +536,8 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
         </Alert>
       ) : null}
       {loading ? (
-        <div className={LAYOUTS.grid}>
-          {Array.from({ length: 8 }, (_, index) => (
+        <div className={compact ? COMPACT_LAYOUT : LAYOUTS.grid}>
+          {Array.from({ length: compact ? COMPACT_COUNT : 8 }, (_, index) => (
             <Skeleton key={index} className="aspect-video rounded-xl" />
           ))}
         </div>
@@ -524,7 +550,7 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
             </EmptyMedia>
             <EmptyTitle>No captures yet</EmptyTitle>
             <EmptyDescription>
-              Start a screenshot from the sidebar{IS_WINDOWS ? " or with the screenshot hotkey" : ""} to
+              Start a screenshot from the {compact ? "tray menu" : "sidebar"}{IS_WINDOWS ? " or with the screenshot hotkey" : ""} to
               save a PNG into your captures folder.
             </EmptyDescription>
           </EmptyHeader>
@@ -549,7 +575,7 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
 
       {visible.length > 0 ? (
         <div className="flex flex-1 gap-4">
-          {groups.length > 1 ? (
+          {groups.length > 1 && !compact ? (
             <GalleryTimeline
               groups={groups}
               headerHeight={headerHeight}
@@ -566,49 +592,64 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
                 setMenuPaths(inSelection ? selected.map((item) => item.path) : path ? [path] : [])
               }}
             >
-              {groups.map((group) => {
-                const count = group.items.filter((item) => selection.has(item.path)).length
-                const all = count === group.items.length
-                return (
-                  <section
-                    key={group.id}
-                    id={groupElementId(group.id)}
-                    aria-label={group.label}
-                    className="flex flex-col gap-3"
-                    style={{ scrollMarginTop: headerHeight + 24 }}
-                  >
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        checked={all}
-                        indeterminate={count > 0 && !all}
-                        aria-label={`Select all in ${group.label}`}
-                        onCheckedChange={() => toggleGroup(group.items, !all)}
-                      />
-                      <h2 className="text-sm font-medium text-muted-foreground">
-                        {group.label}
-                        <span className="font-normal tabular-nums"> · {group.items.length}</span>
-                      </h2>
-                    </div>
-                    <div role="list" className={LAYOUTS[prefs.view]}>
-                      {group.items.map((item) => (
-                        <GalleryCard
-                          key={item.path}
-                          item={item}
-                          view={prefs.view}
-                          selected={selection.has(item.path)}
-                          selecting={selecting}
-                          tabStop={item.path === tabStop}
-                          actions={actions}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                )
-              })}
-              <p className={cn("text-xs text-muted-foreground", selecting && "invisible")}>
-                Click to edit, hold or F2 to rename, {MOD_KEY}click or Shift+click to select, Space to
-                preview, Del to delete.
-              </p>
+              {compact ? (
+                <div role="list" className={COMPACT_LAYOUT}>
+                  {visible.map((item) => (
+                    <CompactCard
+                      key={item.path}
+                      item={item}
+                      tabStop={item.path === tabStop}
+                      actions={actions}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <>
+                  {groups.map((group) => {
+                    const count = group.items.filter((item) => selection.has(item.path)).length
+                    const all = count === group.items.length
+                    return (
+                      <section
+                        key={group.id}
+                        id={groupElementId(group.id)}
+                        aria-label={group.label}
+                        className="flex flex-col gap-3"
+                        style={{ scrollMarginTop: headerHeight + 24 }}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Checkbox
+                            checked={all}
+                            indeterminate={count > 0 && !all}
+                            aria-label={`Select all in ${group.label}`}
+                            onCheckedChange={() => toggleGroup(group.items, !all)}
+                          />
+                          <h2 className="text-sm font-medium text-muted-foreground">
+                            {group.label}
+                            <span className="font-normal tabular-nums"> · {group.items.length}</span>
+                          </h2>
+                        </div>
+                        <div role="list" className={LAYOUTS[prefs.view]}>
+                          {group.items.map((item) => (
+                            <GalleryCard
+                              key={item.path}
+                              item={item}
+                              view={prefs.view}
+                              selected={selection.has(item.path)}
+                              selecting={selecting}
+                              tabStop={item.path === tabStop}
+                              actions={actions}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )
+                  })}
+                  <p className={cn("text-xs text-muted-foreground", selecting && "invisible")}>
+                    Click to edit, hold or F2 to rename, {MOD_KEY}click or Shift+click to select, Space to
+                    preview, Del to delete.
+                  </p>
+                </>
+              )}
             </ContextMenuTrigger>
             <ContextMenuContent className="min-w-56">
               {menuPaths.length === 0 ? (
@@ -617,11 +658,13 @@ export function GalleryPage({ listenersEnabled, onOpenSettings }: GalleryPagePro
                     <FolderOpenIcon />
                     Open folder
                   </ContextMenuItem>
-                  <ContextMenuItem onClick={selectAll}>
-                    <ListChecksIcon />
-                    Select all
-                    <ContextMenuShortcut>{MOD_KEY}A</ContextMenuShortcut>
-                  </ContextMenuItem>
+                  {compact ? null : (
+                    <ContextMenuItem onClick={selectAll}>
+                      <ListChecksIcon />
+                      Select all
+                      <ContextMenuShortcut>{MOD_KEY}A</ContextMenuShortcut>
+                    </ContextMenuItem>
+                  )}
                   <ContextMenuItem onClick={() => void refresh()}>
                     <RefreshCwIcon />
                     Refresh

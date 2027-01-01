@@ -234,7 +234,11 @@ pub fn commit_selection(app: &AppHandle, commit: SelectionCommit) -> AppResult<O
             copy_failed = true;
         }
         end_capture_session(app);
-        crate::main_window::show(app);
+        if copy_failed {
+            crate::main_window::show(app);
+        } else {
+            crate::main_window::show_capture(app);
+        }
     }
 
     let _ = app.emit("gallery-changed", path.clone());

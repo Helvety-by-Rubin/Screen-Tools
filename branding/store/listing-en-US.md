@@ -72,7 +72,7 @@ Screen videos as small MP4 files, with computer sound and optional microphone
 Draw on top of the live desktop
 Larger cursor with click and scroll animations
 Editor with text, arrows, borders, highlight, blur, magnifier, crop, and resize
-Gallery of all captures, grouped by date
+Gallery of all captures, grouped by date, and a small window with the latest ones
 A keyboard shortcut for each tool, which you can change
 No account, no advertising, no tracking
 Free and open source

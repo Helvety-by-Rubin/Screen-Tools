@@ -19,6 +19,7 @@ import {
   errorMessage,
   getSettings,
   loadEditorImage,
+  copyEditorImage,
   saveEditorExport,
   saveEditorSettings,
 } from "@/lib/api"
@@ -947,6 +948,21 @@ function EditorApp() {
     [base, buildExportCanvas, crop, isSaving, path, scale],
   )
 
+  const copyImage = useCallback(async () => {
+    if (!base) return
+    try {
+      const out = buildExportCanvas(scale)
+      if (!out) {
+        toast.error("Could not prepare the image for copying.")
+        return
+      }
+      await copyEditorImage(out.toDataURL("image/png"))
+      toast.success("Copied to clipboard")
+    } catch (error) {
+      toast.error(errorMessage(error, "Could not copy the image"))
+    }
+  }, [base, buildExportCanvas, scale])
+
   // ---------------------------------------------------------------------------
   // Unsaved changes: ask before the window closes
   // ---------------------------------------------------------------------------
@@ -1680,6 +1696,7 @@ function EditorApp() {
               .then(() => toast.success(`Copied ${label}: ${value}`))
               .catch(() => toast.error("Could not copy to clipboard"))
           }}
+          onCopy={() => void copyImage()}
           onSave={(options) => void flattenAndSave(options)}
           isSaving={isSaving}
         />

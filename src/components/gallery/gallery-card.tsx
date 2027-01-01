@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react"
-import { ExpandIcon, ImageOffIcon, PencilIcon, PlayIcon, TextCursorInputIcon, Trash2Icon } from "lucide-react"
+import { CopyIcon, ExpandIcon, ImageOffIcon, PencilIcon, PlayIcon, TextCursorInputIcon, Trash2Icon } from "lucide-react"
 import { cn } from "cn"
 
 import { Badge } from "@/components/ui/badge"
@@ -42,7 +42,8 @@ function useInView<T extends HTMLElement>(rootMargin = "600px") {
           observer.disconnect()
         }
       },
-      { rootMargin },
+      // The margin only counts for the element that scrolls.
+      { root: element.closest("[data-scroller]"), rootMargin },
     )
     observer.observe(element)
     return () => observer.disconnect()
@@ -91,6 +92,20 @@ function Thumbnail({ item, visible }: { item: GalleryItem; visible: boolean }) {
     <img src={thumb} alt="" draggable={false} className="size-full object-cover" />
   ) : (
     <Skeleton className="size-full rounded-none" />
+  )
+}
+
+function Duration({ ms, className }: { ms: number; className: string }) {
+  return (
+    <span
+      className={cn(
+        "absolute flex items-center gap-1 rounded bg-black/75 px-1 text-xs text-white tabular-nums",
+        className,
+      )}
+    >
+      <PlayIcon className="size-2.5 fill-current" />
+      {formatDuration(ms)}
+    </span>
   )
 }
 
@@ -156,6 +171,7 @@ export type CardActions = {
   onPreview: (path: string) => void
   onEdit: (path: string) => void
   onRename: (path: string) => void
+  onCopy: (path: string) => void
   onDelete: (path: string) => void
   onFocusItem: (path: string) => void
 }
@@ -217,15 +233,7 @@ export const GalleryCard = memo(function GalleryCard({
         >
           <Thumbnail item={item} visible={inView} />
           {item.durationMs === null ? null : (
-            <span
-              className={cn(
-                "absolute flex items-center gap-1 rounded bg-black/75 px-1 text-xs text-white tabular-nums",
-                list ? "right-0.5 bottom-0.5" : "right-2 bottom-2",
-              )}
-            >
-              <PlayIcon className="size-2.5 fill-current" />
-              {formatDuration(item.durationMs)}
-            </span>
+            <Duration ms={item.durationMs} className={list ? "right-0.5 bottom-0.5" : "right-2 bottom-2"} />
           )}
         </span>
         {list ? (
@@ -329,6 +337,64 @@ export const GalleryCard = memo(function GalleryCard({
           </Button>
         </span>
       )}
+    </div>
+  )
+})
+
+type CompactCardProps = Pick<GalleryCardProps, "item" | "tabStop" | "actions">
+
+/** A capture in the compact window: click to open it, or copy it with one button. */
+export const CompactCard = memo(function CompactCard({ item, tabStop, actions }: CompactCardProps) {
+  const { ref, inView } = useInView<HTMLDivElement>()
+
+  return (
+    <div
+      ref={ref}
+      role="listitem"
+      data-capture={item.path}
+      className="overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10 transition-colors hover:bg-muted/40 has-[[data-main]:focus-visible]:ring-2 has-[[data-main]:focus-visible]:ring-ring"
+    >
+      <button
+        type="button"
+        data-main=""
+        tabIndex={tabStop ? 0 : -1}
+        aria-label={`${item.fileName}, ${item.modifiedDisplay}`}
+        title={item.durationMs === null ? "Open in editor" : "Play"}
+        onClick={(event) => actions.onActivate(item.path, event)}
+        onFocus={() => actions.onFocusItem(item.path)}
+        className="relative block aspect-video w-full overflow-hidden bg-muted outline-none"
+      >
+        <Thumbnail item={item} visible={inView} />
+        {item.durationMs === null ? null : (
+          <Duration ms={item.durationMs} className="right-2 bottom-2" />
+        )}
+      </button>
+      <div className="flex items-center gap-1 py-1 pr-1 pl-2.5">
+        <span
+          className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums"
+          title={`${item.fileName} · ${item.modifiedDisplay}`}
+        >
+          {item.relativeAge}
+        </span>
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-label={`Copy ${item.fileName}`}
+          onClick={() => actions.onCopy(item.path)}
+        >
+          <CopyIcon data-icon="inline-start" />
+          Copy
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`Delete ${item.fileName}`}
+          title="Delete (Del)"
+          onClick={() => actions.onDelete(item.path)}
+        >
+          <Trash2Icon />
+        </Button>
+      </div>
     </div>
   )
 })

@@ -4,11 +4,13 @@ import { useRender } from "@base-ui/react/use-render"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
+/** Scrolls the page below the title bar. */
 function SidebarProvider({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sidebar-wrapper"
-      className={cn("flex min-h-svh w-full", className)}
+      data-scroller=""
+      className={cn("flex min-h-0 w-full flex-1 overflow-y-auto", className)}
       {...props}
     />
   )
@@ -21,7 +23,7 @@ function Sidebar({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="sidebar"
       data-sidebar="sidebar"
       className={cn(
-        "sticky top-0 flex h-svh w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground",
+        "sticky top-0 flex h-full w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground",
         className
       )}
       {...props}
@@ -34,7 +36,7 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
     <main
       data-slot="sidebar-inset"
       className={cn(
-        "relative flex w-full flex-1 flex-col bg-background",
+        "relative flex h-fit min-h-full w-full flex-1 flex-col bg-background",
         className
       )}
       {...props}

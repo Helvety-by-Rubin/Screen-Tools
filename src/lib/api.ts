@@ -86,6 +86,21 @@ export function startSession(kind: SessionKind, minimizeApp: boolean) {
   return invoke<void>("start_session", { kind, minimizeApp })
 }
 
+/** Whether the main window shows only the last captures. */
+export function isCompact() {
+  return invoke<boolean>("is_compact")
+}
+
+/** Shrinks the main window to its compact form, or brings back the full one. */
+export function setCompact(compact: boolean) {
+  return invoke<void>("set_compact", { compact })
+}
+
+/** Stops the compact window from hiding by itself after a capture. */
+export function keepWindowOpen() {
+  return invoke<void>("keep_window_open")
+}
+
 export function isLiveCursorOn() {
   return invoke<boolean>("is_live_cursor_on")
 }
@@ -160,6 +175,11 @@ export function loadEditorImage(path: string) {
 export async function videoSource(path: string) {
   await invoke<void>("allow_video_playback", { path })
   return convertFileSrc(path)
+}
+
+/** Copies the edited picture without saving it. */
+export function copyEditorImage(dataUrl: string) {
+  return invoke<void>("copy_editor_image", { dataUrl })
 }
 
 export function saveEditorExport(

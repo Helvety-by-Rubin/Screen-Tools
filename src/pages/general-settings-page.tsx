@@ -156,7 +156,7 @@ export function GeneralSettingsPage({ settings, onChange, onStartTour }: Props) 
         <CardHeader>
           <CardTitle>Reset</CardTitle>
           <CardDescription>
-            Sets every setting back to its default. Your captures are not deleted.
+            Sets every setting and the place of the compact window back to the default. Your captures are not deleted.
           </CardDescription>
         </CardHeader>
         <CardContent>
