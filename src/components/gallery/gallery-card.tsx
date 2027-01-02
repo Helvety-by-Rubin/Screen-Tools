@@ -6,8 +6,10 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useInView } from "@/hooks/use-in-view"
 import { captureThumbnail } from "@/lib/api"
 import { dimensions, formatBytes, formatDuration, type GalleryView } from "@/lib/gallery"
+import { MOD_KEY } from "@/lib/platform"
 import type { GalleryItem } from "@/lib/types"
 
 /** Recent thumbnails, so filtering and switching views does not reload them. */
@@ -20,36 +22,6 @@ function rememberThumbnail(key: string, url: string) {
     const oldest = thumbnails.keys().next().value
     if (oldest !== undefined) thumbnails.delete(oldest)
   }
-}
-
-function useInView<T extends HTMLElement>(rootMargin = "600px") {
-  const ref = useRef<T | null>(null)
-  const [inView, setInView] = useState(false)
-
-  useEffect(() => {
-    if (inView) {
-      return
-    }
-    const element = ref.current
-    if (!element || typeof IntersectionObserver === "undefined") {
-      setInView(true)
-      return
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setInView(true)
-          observer.disconnect()
-        }
-      },
-      // The margin only counts for the element that scrolls.
-      { root: element.closest("[data-scroller]"), rootMargin },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [inView, rootMargin])
-
-  return { ref, inView }
 }
 
 function Thumbnail({ item, visible }: { item: GalleryItem; visible: boolean }) {
@@ -303,6 +275,16 @@ export const GalleryCard = memo(function GalleryCard({
           >
             <ExpandIcon />
           </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            tabIndex={-1}
+            aria-label={`Copy ${item.fileName}`}
+            title={`Copy (${MOD_KEY}C)`}
+            onClick={() => actions.onCopy(item.path)}
+          >
+            <CopyIcon />
+          </Button>
           {item.durationMs === null ? (
             <Button
               variant="ghost"
@@ -343,7 +325,7 @@ export const GalleryCard = memo(function GalleryCard({
 
 type CompactCardProps = Pick<GalleryCardProps, "item" | "tabStop" | "actions">
 
-/** A capture in the compact window: click to open it, or copy it with one button. */
+/** A capture in the compact window: click to open it, or copy it with the button on it. */
 export const CompactCard = memo(function CompactCard({ item, tabStop, actions }: CompactCardProps) {
   const { ref, inView } = useInView<HTMLDivElement>()
 
@@ -352,7 +334,7 @@ export const CompactCard = memo(function CompactCard({ item, tabStop, actions }:
       ref={ref}
       role="listitem"
       data-capture={item.path}
-      className="overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10 transition-colors hover:bg-muted/40 has-[[data-main]:focus-visible]:ring-2 has-[[data-main]:focus-visible]:ring-ring"
+      className="relative overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10 transition-colors hover:bg-muted/40 has-[[data-main]:focus-visible]:ring-2 has-[[data-main]:focus-visible]:ring-ring"
     >
       <button
         type="button"
@@ -369,6 +351,17 @@ export const CompactCard = memo(function CompactCard({ item, tabStop, actions }:
           <Duration ms={item.durationMs} className="right-2 bottom-2" />
         )}
       </button>
+      <Button
+        variant="secondary"
+        size="xs"
+        aria-label={`Copy ${item.fileName}`}
+        title={`Copy (${MOD_KEY}C)`}
+        onClick={() => actions.onCopy(item.path)}
+        className="absolute top-2 right-2"
+      >
+        <CopyIcon data-icon="inline-start" />
+        Copy
+      </Button>
       <div className="flex items-center gap-1 py-1 pr-1 pl-2.5">
         <span
           className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums"
@@ -376,15 +369,6 @@ export const CompactCard = memo(function CompactCard({ item, tabStop, actions }:
         >
           {item.relativeAge}
         </span>
-        <Button
-          variant="ghost"
-          size="xs"
-          aria-label={`Copy ${item.fileName}`}
-          onClick={() => actions.onCopy(item.path)}
-        >
-          <CopyIcon data-icon="inline-start" />
-          Copy
-        </Button>
         <Button
           variant="ghost"
           size="icon-xs"
@@ -398,3 +382,14 @@ export const CompactCard = memo(function CompactCard({ item, tabStop, actions }:
     </div>
   )
 })
+
+/** Marks the end of the captures shown so far and asks for more when it comes close. */
+export function LoadMore({ onReach }: { onReach: () => void }) {
+  const { ref, inView } = useInView<HTMLDivElement>()
+
+  useEffect(() => {
+    if (inView) onReach()
+  }, [inView, onReach])
+
+  return <div ref={ref} />
+}

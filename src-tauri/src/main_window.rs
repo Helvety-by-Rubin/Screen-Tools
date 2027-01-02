@@ -1,18 +1,20 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::error::{AppError, AppResult};
 use crate::settings::{CaptureWindow, SettingsStore};
 use crate::window_state::{self, WindowKind, WindowStateStore};
 
-/// How long the compact window stays after a capture when nothing in it is clicked.
+/// How long the compact window stays after a capture.
 const GLANCE: Duration = Duration::from_secs(3);
+/// How long it stays after it was last used.
+const GLANCE_AFTER_USE: Duration = Duration::from_secs(5);
 
-/// The glance that is running, or 0 for none.
-static GLANCE_ID: AtomicU64 = AtomicU64::new(0);
-static LAST_GLANCE: AtomicU64 = AtomicU64::new(0);
+/// When the compact window hides by itself, or `None` while it stays open.
+static GLANCE_END: Mutex<Option<Instant>> = Mutex::new(None);
 
 static TOUR_OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -46,31 +48,48 @@ pub fn set_up(window: &WebviewWindow) {
 
 /// Shows a finished capture in the form chosen in the settings. Without problems to report, the
 /// compact window goes back to the tray by itself, unless the app was already open before the
-/// capture or is used in the meantime.
+/// capture. Using the window only delays that.
 pub fn show_capture(app: &AppHandle, succeeded: bool) {
     let was_open = app.get_webview_window("main").is_some_and(|window| {
         window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
     });
-    let glancing = GLANCE_ID.load(Ordering::SeqCst) != 0;
+    let glancing = GLANCE_END.lock().is_some();
     show_in_chosen_form(app);
     let compact = app.state::<WindowStateStore>().is_compact();
     if !succeeded || !compact || (was_open && !glancing) {
         return;
     }
-    let id = LAST_GLANCE.fetch_add(1, Ordering::SeqCst) + 1;
-    GLANCE_ID.store(id, Ordering::SeqCst);
+    *GLANCE_END.lock() = Some(Instant::now() + GLANCE);
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(GLANCE);
-        // Used or replaced by a newer capture since.
-        if GLANCE_ID
-            .compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
+        // A minimized window is already out of the way, and stays in the taskbar.
+        if glance_ran_out()
             && let Some(window) = app.get_webview_window("main")
+            && !window.is_minimized().unwrap_or(false)
         {
             let _ = window.hide();
         }
     });
+}
+
+/// Sleeps until the glance is over. Returns false if the window is to stay open instead.
+fn glance_ran_out() -> bool {
+    loop {
+        let left = {
+            let mut end = GLANCE_END.lock();
+            let Some(time) = *end else {
+                return false;
+            };
+            let left = time.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                *end = None;
+                return true;
+            }
+            left
+        };
+        // The end may move while this sleeps, which the next round finds out.
+        std::thread::sleep(left);
+    }
 }
 
 fn show_in_chosen_form(app: &AppHandle) {
@@ -101,7 +120,14 @@ fn show_in_chosen_form(app: &AppHandle) {
 
 /// Keeps the window open until the user closes or minimizes it.
 pub fn keep_open() {
-    GLANCE_ID.store(0, Ordering::SeqCst);
+    *GLANCE_END.lock() = None;
+}
+
+/// Starts the time until the compact window hides again, if it is going to.
+pub fn extend_glance() {
+    if let Some(end) = GLANCE_END.lock().as_mut() {
+        *end = Instant::now() + GLANCE_AFTER_USE;
+    }
 }
 
 pub fn show(app: &AppHandle) {

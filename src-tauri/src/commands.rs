@@ -202,20 +202,22 @@ pub fn start_session(app: AppHandle, kind: HotkeySessionKind, minimize_app: bool
     Ok(())
 }
 
-/// Whether the main window shows only the last captures.
+/// Whether the main window is in its compact form.
 #[tauri::command]
 pub fn is_compact(state: State<WindowStateStore>) -> bool {
     state.is_compact()
 }
 
-/// The compact window was used, so it no longer hides by itself.
+/// The compact window is in use, so it hides a little later after a capture.
 #[tauri::command]
-pub fn keep_window_open() {
-    crate::main_window::keep_open();
+pub fn extend_glance() {
+    crate::main_window::extend_glance();
 }
 
 #[tauri::command(async)]
 pub fn set_compact(app: AppHandle, compact: bool) -> AppResult<()> {
+    // Choosing a form by hand also means to keep the window.
+    crate::main_window::keep_open();
     crate::window_state::set_compact(&app, compact)
 }
 

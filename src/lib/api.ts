@@ -86,7 +86,7 @@ export function startSession(kind: SessionKind, minimizeApp: boolean) {
   return invoke<void>("start_session", { kind, minimizeApp })
 }
 
-/** Whether the main window shows only the last captures. */
+/** Whether the main window is in its compact form. */
 export function isCompact() {
   return invoke<boolean>("is_compact")
 }
@@ -96,9 +96,9 @@ export function setCompact(compact: boolean) {
   return invoke<void>("set_compact", { compact })
 }
 
-/** Stops the compact window from hiding by itself after a capture. */
-export function keepWindowOpen() {
-  return invoke<void>("keep_window_open")
+/** The compact window is in use, so it hides a little later after a capture. */
+export function extendGlance() {
+  return invoke<void>("extend_glance")
 }
 
 export function isLiveCursorOn() {

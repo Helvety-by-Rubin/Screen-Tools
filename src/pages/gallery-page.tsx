@@ -18,7 +18,7 @@ import {
 import { toast } from "sonner"
 
 import { CapturePreview } from "@/components/gallery/capture-preview"
-import { CompactCard, GalleryCard, type CardActions } from "@/components/gallery/gallery-card"
+import { CompactCard, GalleryCard, LoadMore, type CardActions } from "@/components/gallery/gallery-card"
 import { GalleryTimeline, groupElementId } from "@/components/gallery/gallery-timeline"
 import { GalleryToolbar } from "@/components/gallery/gallery-toolbar"
 import { RenameDialog } from "@/components/gallery/rename-dialog"
@@ -79,13 +79,12 @@ import {
   type GalleryPrefs,
   type GalleryView,
 } from "@/lib/gallery"
-import { IS_WINDOWS } from "@/lib/platform"
+import { IS_WINDOWS, MOD_KEY } from "@/lib/platform"
 import type { GalleryItem } from "@/lib/types"
 import { cn } from "cn"
 
 // Only Windows moves captures to the Recycle Bin; elsewhere deleting is permanent.
 const DELETES_TO_RECYCLE_BIN = IS_WINDOWS
-const MOD_KEY = navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl+"
 
 const LAYOUTS: Record<GalleryView, string> = {
   grid: "grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-3",
@@ -100,11 +99,11 @@ const OPEN_LAYER = ["dialog", "alertdialog", "menu", "listbox"]
   .map((role) => `[role="${role}"]:not([data-closed], [data-closed] *)`)
   .join(", ")
 
-/** How many of the newest captures the compact window shows. */
-const COMPACT_COUNT = 20
+/** How many captures the compact window starts with and adds each time the end comes close. */
+const COMPACT_STEP = 20
 
 type GalleryPageProps = {
-  /** Shows only the newest captures, without filters, timeline, or selection. */
+  /** Shows the captures from the newest on, without filters, timeline, or selection. */
   compact: boolean
   listenersEnabled: boolean
   onOpenSettings: () => void
@@ -170,6 +169,8 @@ export function GalleryPage({ compact, listenersEnabled, onOpenSettings }: Galle
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [menuPaths, setMenuPaths] = useState<string[]>([])
 
+  const [compactCount, setCompactCount] = useState(COMPACT_STEP)
+
   const [headerHeight, setHeaderHeight] = useState(0)
 
   const pageRef = useRef<HTMLDivElement>(null)
@@ -218,14 +219,19 @@ export function GalleryPage({ compact, listenersEnabled, onOpenSettings }: Galle
   const visible = useMemo(
     () =>
       compact
-        ? sortItems(items, "newest").slice(0, COMPACT_COUNT)
+        ? sortItems(items, "newest")
         : groups.flatMap((group) => group.items),
     [compact, items, groups],
   )
+  // Not all at once, so the compact window opens just as fast with thousands of captures.
+  const rendered = compact ? visible.slice(0, compactCount) : visible
+  const showMore = useCallback(() => setCompactCount((count) => count + COMPACT_STEP), [])
   const newestPath = compact ? visible[0]?.path : undefined
   useEffect(() => {
     // A new capture has to be in view right away.
-    if (newestPath) pageRef.current?.closest("[data-scroller]")?.scrollTo({ top: 0 })
+    if (!newestPath) return
+    setCompactCount(COMPACT_STEP)
+    pageRef.current?.closest("[data-scroller]")?.scrollTo({ top: 0 })
   }, [newestPath])
   // Captures hidden by a filter never count as selected, so no action can touch them unseen.
   const selected = useMemo(
@@ -233,9 +239,9 @@ export function GalleryPage({ compact, listenersEnabled, onOpenSettings }: Galle
     [compact, visible, selection],
   )
   const selecting = selected.length > 0
-  const tabStop = visible.some((item) => item.path === focusedPath)
+  const tabStop = rendered.some((item) => item.path === focusedPath)
     ? focusedPath
-    : (visible[0]?.path ?? null)
+    : (rendered[0]?.path ?? null)
   const menuItem = menuPaths.length === 1 ? items.find((item) => item.path === menuPaths[0]) : undefined
 
   function changePrefs(patch: Partial<GalleryPrefs>) {
@@ -537,7 +543,7 @@ export function GalleryPage({ compact, listenersEnabled, onOpenSettings }: Galle
       ) : null}
       {loading ? (
         <div className={compact ? COMPACT_LAYOUT : LAYOUTS.grid}>
-          {Array.from({ length: compact ? COMPACT_COUNT : 8 }, (_, index) => (
+          {Array.from({ length: compact ? COMPACT_STEP : 8 }, (_, index) => (
             <Skeleton key={index} className="aspect-video rounded-xl" />
           ))}
         </div>
@@ -593,15 +599,20 @@ export function GalleryPage({ compact, listenersEnabled, onOpenSettings }: Galle
               }}
             >
               {compact ? (
-                <div role="list" className={COMPACT_LAYOUT}>
-                  {visible.map((item) => (
-                    <CompactCard
-                      key={item.path}
-                      item={item}
-                      tabStop={item.path === tabStop}
-                      actions={actions}
-                    />
-                  ))}
+                <div>
+                  <div role="list" className={COMPACT_LAYOUT}>
+                    {rendered.map((item) => (
+                      <CompactCard
+                        key={item.path}
+                        item={item}
+                        tabStop={item.path === tabStop}
+                        actions={actions}
+                      />
+                    ))}
+                  </div>
+                  {rendered.length < visible.length ? (
+                    <LoadMore key={rendered.length} onReach={showMore} />
+                  ) : null}
                 </div>
               ) : (
                 <>

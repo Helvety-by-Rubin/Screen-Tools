@@ -79,7 +79,7 @@ export function GeneralSettingsPage({ settings, onChange, onStartTour }: Props) 
             <Field>
               <FieldLabel>Window after a capture</FieldLabel>
               <FieldDescription>
-                Opens after a screenshot or video. The compact window shows the latest captures and hides again after 3 seconds if you do not use it.
+                Opens after a screenshot or video. The compact window shows your captures, newest first, and hides again after 3 seconds, or about 5 seconds after you last used it.
               </FieldDescription>
               <ToggleGroup
                 aria-label="Window after a capture"

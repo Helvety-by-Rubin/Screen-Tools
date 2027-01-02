@@ -9,9 +9,9 @@ import { Toaster } from "@/components/ui/sonner"
 import { useDismissed } from "@/hooks/use-dismissed"
 import {
   errorMessage,
+  extendGlance,
   getSettings,
   isCompact,
-  keepWindowOpen,
   saveSettings,
   setCompact,
   setTourOpen as reportTourOpen,
@@ -24,6 +24,11 @@ import { LiveCursorSettingsPage } from "@/pages/live-cursor-settings-page"
 import { LiveDrawSettingsPage } from "@/pages/livedraw-settings-page"
 import { ScreenVideoSettingsPage } from "@/pages/screen-video-settings-page"
 import { ScreenshotSettingsPage } from "@/pages/screenshot-settings-page"
+
+/** What counts as using the compact window. A playing video does too. */
+const USE_EVENTS = ["pointerdown", "wheel", "keydown", "timeupdate"]
+/** Reporting use more often than this, in milliseconds, would not make a difference. */
+const USE_INTERVAL = 1000
 
 export default function App() {
   const [route, setRoute] = useState<RouteId>("gallery")
@@ -66,12 +71,16 @@ export default function App() {
 
   useEffect(() => {
     if (!compact) return
-    const keep = () => void keepWindowOpen()
-    window.addEventListener("pointerdown", keep, true)
-    window.addEventListener("wheel", keep, { capture: true, passive: true })
+    let reported = -Infinity
+    const report = (event: Event) => {
+      if (event.timeStamp - reported < USE_INTERVAL) return
+      reported = event.timeStamp
+      void extendGlance()
+    }
+    const options = { capture: true, passive: true }
+    for (const type of USE_EVENTS) window.addEventListener(type, report, options)
     return () => {
-      window.removeEventListener("pointerdown", keep, true)
-      window.removeEventListener("wheel", keep, true)
+      for (const type of USE_EVENTS) window.removeEventListener(type, report, options)
     }
   }, [compact])
 
